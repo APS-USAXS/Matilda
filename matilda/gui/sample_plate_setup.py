@@ -35,6 +35,7 @@ import numpy as np
 import h5py
 
 from . import raised_buttons
+from .icon import set_app_icon
 from ._qt import (
     QApplication, QMainWindow, QWidget, QTabWidget,
     QTableWidget, QTableWidgetItem, QHeaderView,
@@ -2792,6 +2793,7 @@ def run_sample_plate_setup():
     """Launch the Setup Sample Plates GUI.  Creates QApplication if needed."""
     app = QApplication.instance() or QApplication([])
     raised_buttons.install(app)   # shared raised-button look (vendored from pyIrena)
+    set_app_icon(app)             # Dock / taskbar / title-bar icon
     win = SamplePlateSetupWindow()
     win.show()
     app.exec()

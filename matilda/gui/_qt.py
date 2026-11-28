@@ -98,6 +98,7 @@ QTimer = QtCore.QTimer
 QBrush = QtGui.QBrush
 QColor = QtGui.QColor
 QFont = QtGui.QFont
+QIcon = QtGui.QIcon
 
 __all__ = [
     "QtWidgets", "QtCore", "QtGui", "Signal", "QT_BINDING",
@@ -114,5 +115,5 @@ __all__ = [
     # QtCore
     "Qt", "QSettings", "QThread", "QTimer",
     # QtGui
-    "QBrush", "QColor", "QFont",
+    "QBrush", "QColor", "QFont", "QIcon",
 ]

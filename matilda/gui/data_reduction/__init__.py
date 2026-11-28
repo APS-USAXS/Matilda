@@ -26,9 +26,11 @@ def main():
 
     from .. import raised_buttons
     from .._qt import QApplication
+    from ..icon import set_app_icon
 
     app = QApplication.instance() or QApplication(sys.argv)
     raised_buttons.install(app)   # shared raised-button look (vendored from pyIrena)
+    set_app_icon(app)             # Dock / taskbar / title-bar icon
     window = MatildaReductionWindow()
     window.show()
     sys.exit(app.exec())

@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased] — 0.3.0.dev0
 
+### Added — application icon
+
+- **Matilda has its own icon in the Dock, taskbar and window title bars.** Both GUIs (`matilda-gui`, `matilda-sample-plates`) used to show the generic Python icon. The icon (concentric scattering rings) is part of one family with pyIrena, Matilda, Anisa, Bernardyn and AIDA: the same tile shape and line weight, a colour per tool. Files: `matilda/gui/icon.py`, `matilda/gui/resources/app_icon.png` (shipped via `package-data`); the source SVG, `.icns` and `.ico` are in `icons/`.
+
 ### Changed — raised buttons shared with pyIrena
 
 - Push buttons in both GUIs are drawn raised (gradient face, bevel, sunken

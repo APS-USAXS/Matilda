@@ -108,6 +108,11 @@ matilda-gui = "matilda.gui.data_reduction:main"
 include = ["matilda*"]
 namespaces = false
 
+[tool.setuptools.package-data]
+# The application icon is loaded by matilda/gui/icon.py through a filesystem
+# path, so it has to land next to the module in the wheel.
+matilda = ["gui/resources/*.png"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 # Only collect test_*.py — tests/manual_test.py is a hand-run integration

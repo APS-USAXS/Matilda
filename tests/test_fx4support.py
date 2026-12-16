@@ -486,3 +486,127 @@ def test_scaler_chain_rebin_untouched_by_fx4_noise_model(tmp_path):
                              data["reducedData"]["Intensity"],
                              data["reducedData"]["Error"], 50)
     assert np.array_equal(out["Error"], plain[2])
+
+
+# ── Ext. trig. "sliver" points (firmware fault seen 2026-12-06) ──────────────
+
+def _split_points(mean, total, sigma, channel_time, at, sliver_samples=2, sample_time=1e-3):
+    """Split each point in *at* as the firmware does: the interval loses
+    *sliver_samples* from its end to a new point inserted right after it.
+    Both pieces keep the interval's mean and spread."""
+    m, t, s, c = (list(np.asarray(a, dtype=float)) for a in (mean, total, sigma, channel_time))
+    for k in sorted(at, reverse=True):
+        n = round(t[k] / m[k])
+        t[k] = m[k] * (n - sliver_samples)
+        c[k] = (n - sliver_samples) * sample_time
+        m.insert(k + 1, m[k])
+        t.insert(k + 1, m[k] * sliver_samples)
+        s.insert(k + 1, s[k])
+        c.insert(k + 1, sliver_samples * sample_time)
+    return (np.array(v) for v in (m, t, s, c))
+
+
+def _add_slivers(path, upd_at, i0_at):
+    with h5py.File(path, "a") as f:
+        fly = f["/entry/flyScan"]
+        for cur, tot, sig, at in (("upd_current", "upd_total", "upd_sigma", upd_at),
+                                  ("I0_current", "I0_total", "I0_sigma", i0_at)):
+            arrays = _split_points(fly[cur][()], fly[tot][()], fly[sig][()],
+                                   fly["channel_time"][()], at)
+            m, t, s, c = arrays
+            for name, data in ((cur, m), (tot, t), (sig, s)):
+                del fly[name]
+                fly[name] = data
+            if cur == "I0_current":              # channel_time follows I0
+                del fly["channel_time"]
+                fly["channel_time"] = c
+
+
+def test_find_fx4_slivers():
+    n = np.full(200, 50.0)
+    n[[0, 37, 38, 120]] = [2, 2, 1, 2]        # incl. a leading and a doubled sliver
+    n[150] = np.nan                           # undefined count: never a sliver
+    n[60:64] = 110.0                          # slow stretch of the trajectory
+    assert fx4.find_fx4_slivers(n).tolist() == [0, 37, 38, 120]
+
+
+def test_point_sample_counts_has_no_fallback():
+    counts = fx4.point_sample_counts([100.0, 0.0, 6.0], [2.0, 0.0, 3.0])
+    assert counts[0] == 50 and np.isnan(counts[1]) and counts[2] == 2
+
+
+def test_merge_fx4_slivers_pools_mean_and_sigma():
+    rng = np.random.default_rng(1)
+    a, b, c = rng.normal(10, 1, 48), rng.normal(13, 2, 2), rng.normal(11, 1, 50)
+    mean = np.array([a.mean(), b.mean(), c.mean()])
+    total = np.array([a.sum(), b.sum(), c.sum()])
+    sigma = np.array([a.std(), b.std(), c.std()])
+    ct = np.array([0.048, 0.002, 0.05])
+    m, t, s, extra, k = fx4.merge_fx4_slivers(mean, total, sigma,
+                                             extra={"channel_time": ct}, slivers=[1])
+    ab = np.concatenate((a, b))
+    assert k == 1 and len(m) == 2
+    assert np.isclose(m[0], ab.mean()) and np.isclose(t[0], ab.sum())
+    assert np.isclose(s[0], ab.std())
+    assert np.isclose(m[1], c.mean()) and np.isclose(s[1], c.std())
+    assert np.allclose(extra["channel_time"], [0.05, 0.05])
+
+
+def test_merge_fx4_slivers_leading_point_goes_forward():
+    mean = np.array([5.0, 7.0, 7.0])
+    total = np.array([10.0, 350.0, 350.0])       # 2, 50, 50 samples
+    m, t, _, _, k = fx4.merge_fx4_slivers(mean, total, slivers=[0])
+    assert k == 1 and np.allclose(t, [360.0, 350.0]) and np.isclose(m[0], 360.0 / 52)
+
+
+def test_merge_fx4_slivers_nothing_to_do():
+    mean = np.full(20, 3.0)
+    total = mean * 50
+    m, t, s, extra, k = fx4.merge_fx4_slivers(mean, total)
+    assert k == 0 and np.array_equal(m, mean) and s is None and extra == {}
+
+
+def test_ext_trig_flyscan_slivers_are_merged(tmp_path):
+    """Slivers on either box must not move any point off its AR position."""
+    from matilda.supportFunctions import importFlyscan
+    _synthetic_fx4_flyscan(tmp_path / "S_0001.h5", trigger_mode="Ext. trig.")
+    clean = importFlyscan(str(tmp_path), "S_0001.h5")
+    _synthetic_fx4_flyscan(tmp_path / "S_0002.h5", trigger_mode="Ext. trig.")
+    _add_slivers(tmp_path / "S_0002.h5", upd_at=[0, 250, 251, 1400, 1999], i0_at=[700, 1500])
+    raw = importFlyscan(str(tmp_path), "S_0002.h5")
+
+    assert raw["SliversMerged"] == {"UPD": 5, "I0": 2}
+    assert len(raw["UPD_array"]) == N_POINTS
+    assert np.array_equal(raw["ARangles"], _synthetic_ar_sweep())
+    for key in ("UPD_array", "Monitor", "UPD_total", "I0_total", "UPD_sigma",
+                "I0_sigma", "TimeInSec"):
+        assert np.allclose(raw[key], clean[key]), key
+
+
+def test_bulb_flyscan_short_points_are_left_alone(tmp_path):
+    """Files that are not Ext. trig. must reduce exactly as before."""
+    from matilda.supportFunctions import importFlyscan
+    _synthetic_fx4_flyscan(tmp_path / "B_0001.h5", trigger_mode="Ext. bulb")
+    _add_slivers(tmp_path / "B_0001.h5", upd_at=[300], i0_at=[300])
+    raw = importFlyscan(str(tmp_path), "B_0001.h5")
+    assert raw["SliversMerged"] == {"UPD": 0, "I0": 0}
+    assert len(raw["UPD_array"]) == N_POINTS          # truncated, not merged
+
+
+REAL_SLIVER_FILE = ("/share1/USAXS_data/2026-12/12_02_ilavsky/data/data_usaxs/"
+                    "GC_SRM3600_0377.h5")
+
+
+@pytest.mark.skipif(not __import__("os").path.exists(REAL_SLIVER_FILE),
+                    reason="beamline data not mounted")
+def test_real_ext_trig_file_boxes_agree_after_merge():
+    """GC_SRM3600_0377: 8000 pulses, UPD 8009 points, I0 8003.  After the
+    merge both boxes must agree on (nearly) every interval length."""
+    import os
+    from matilda.supportFunctions import importFlyscan
+    raw = importFlyscan(os.path.dirname(REAL_SLIVER_FILE), os.path.basename(REAL_SLIVER_FILE))
+    assert raw["SliversMerged"] == {"UPD": 10, "I0": 4}
+    n_upd = fx4.point_sample_counts(raw["UPD_total"], raw["UPD_array"])
+    n_i0 = fx4.point_sample_counts(raw["I0_total"], raw["Monitor"])
+    assert len(n_upd) == len(n_i0) == 7999
+    assert np.mean(np.abs(n_upd - n_i0) <= 1) > 0.99

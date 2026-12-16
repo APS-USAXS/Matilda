@@ -318,3 +318,109 @@ def ratio_error(numerator, num_error, denominator, den_error):
         ratio = np.where(denominator != 0, numerator / denominator, 0.0)
         error = np.abs(ratio) * np.sqrt(rel_num**2 + rel_den**2)
     return np.where(np.isfinite(error), error, 0.0)
+
+
+# --- spurious "sliver" points in Ext. trig. fly scans -----------------------
+#
+# Firmware 26.10.151957 / quadEM R9-8, seen in every fly scan on 2026-12-06:
+# a box occasionally closes a point twice at one PSO edge.  The extra point is
+# 1-2 samples long (0.2-0.4 ms at ValuesPerRead 20) against real intervals of
+# >= ~30 samples, and the interval before it is short by exactly that much.
+# The D1 edge counter still reads exactly 2 x NumPulses, so no pulse is extra;
+# the boxes do it independently, 0-18 times per 8000 pulses.  Left in, each
+# sliver shifts every later point one AR position along (Q too high by a few
+# tenths of a percent) and puts UPD and I0 out of step.  Merging the sliver
+# back into the point before it restores the interval: the two boxes then
+# agree on each interval length to within one sample.
+#
+# A point is a sliver when it holds fewer than FX4_SLIVER_FRACTION of the
+# median sample count of its FX4_SLIVER_WINDOW neighbours.  Relative, so it
+# does not need retuning when ValuesPerRead changes.
+FX4_SLIVER_FRACTION = 0.25
+FX4_SLIVER_WINDOW = 9
+
+
+def point_sample_counts(total, mean):
+    """Exact sample count behind each FX4 point, ``round(|total/mean|)``.
+
+    Unlike :func:`mean_of_samples` there is no fallback: an undefined count
+    (mean of exactly zero, NaN) is NaN, so it can never pass for a sliver.
+    """
+    total = np.asarray(total, dtype=float)
+    mean = np.asarray(mean, dtype=float)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        samples = np.rint(np.abs(total / mean))
+    return np.where(np.isfinite(samples) & (samples >= 1.0), samples, np.nan)
+
+
+def find_fx4_slivers(samples, fraction=FX4_SLIVER_FRACTION, window=FX4_SLIVER_WINDOW):
+    """Indices of sliver points (see FX4_SLIVER_FRACTION).  NaN never matches."""
+    n = np.asarray(samples, dtype=float)
+    if n.size < 3:
+        return np.array([], dtype=int)
+    # Reflect, not edge: edge padding would copy a sliver at either end of the
+    # series into its own window and make it the local median.
+    half = min(window // 2, n.size - 1)
+    padded = np.pad(n, half, mode="reflect")
+    windows = np.lib.stride_tricks.sliding_window_view(padded, 2 * half + 1)
+    with np.errstate(invalid="ignore"):
+        local = np.nanmedian(windows, axis=1)
+        is_sliver = np.isfinite(n) & np.isfinite(local) & (n < fraction * local)
+    return np.flatnonzero(is_sliver)
+
+
+def merge_fx4_slivers(mean, total, sigma=None, extra=None, slivers=None):
+    """Fold each sliver point into its neighbour; return the repaired arrays.
+
+    The sliver goes into the point before it (index 0 into the point after).
+    Totals and sample counts add; the mean is total / count; *sigma*, the
+    per-sample spread, is pooled (population variance of the union).  Arrays
+    in *extra* (e.g. ``channel_time``) are additive and are summed.
+
+    Args:
+        mean, total: one box's ``*_current`` and ``*_total``.
+        sigma: that box's ``*_sigma``, or None.
+        extra: dict of further additive arrays, or None.  Only those as long
+            as *mean* are merged; the rest come back unchanged.
+        slivers: indices to merge; found with :func:`find_fx4_slivers` if None.
+
+    Returns:
+        (mean, total, sigma, extra, n_merged), arrays shortened by n_merged.
+    """
+    mean = np.asarray(mean, dtype=float).copy()
+    total = np.asarray(total, dtype=float).copy()
+    n = point_sample_counts(total, mean)
+    if slivers is None:
+        slivers = find_fx4_slivers(n)
+    extra = {k: np.asarray(v, dtype=float).copy() for k, v in (extra or {}).items()}
+    if len(slivers) == 0 or len(mean) < 2:
+        sig = None if sigma is None else np.asarray(sigma, dtype=float)
+        return mean, total, sig, extra, 0
+
+    sig = None if sigma is None else np.asarray(sigma, dtype=float).copy()
+    n = np.where(np.isfinite(n), n, 1.0)
+    # Arrays not aligned with the means are returned untouched; the caller
+    # re-derives them (e.g. channel_time from the merged totals).
+    aligned = {k: v for k, v in extra.items() if len(v) == len(mean)}
+    keep = np.ones(len(mean), dtype=bool)
+    # Descending, so a run of slivers collapses step by step into its anchor.
+    for i in sorted((int(s) for s in slivers), reverse=True):
+        j = i - 1 if i > 0 else 1
+        while j < len(mean) - 1 and not keep[j]:   # only reachable for i == 0
+            j += 1
+        n_i, n_j = n[i], n[j]
+        n_new = n_i + n_j
+        total_new = total[i] + total[j]
+        mean_new = total_new / n_new
+        if sig is not None:
+            second = (n_i * (sig[i] ** 2 + mean[i] ** 2)
+                      + n_j * (sig[j] ** 2 + mean[j] ** 2)) / n_new
+            sig[j] = np.sqrt(max(second - mean_new ** 2, 0.0))
+        mean[j], total[j], n[j] = mean_new, total_new, n_new
+        for arr in aligned.values():
+            arr[j] += arr[i]
+        keep[i] = False
+
+    extra.update({k: arr[keep] for k, arr in aligned.items()})
+    return (mean[keep], total[keep], None if sig is None else sig[keep],
+            extra, int((~keep).sum()))

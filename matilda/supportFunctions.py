@@ -20,8 +20,8 @@ from .hdf5code import read_group_to_dict, filter_nested_dict, USAXS_METADATA_KEY
 from . import fx4support          # the FX4_* switches are read through this
 from .fx4support import (CHAIN_FX4, CHAIN_SCALER, FX4_RELATIVE_CURRENT_ERROR,
                          as_scalar, detect_counting_chain, lookup_many,
-                         mean_of_samples, range_indexed_array, ratio_error,
-                         signal_derived_range_index, warn_ring_overflows)
+                         mean_of_samples, merge_fx4_slivers, range_indexed_array,
+                         ratio_error, signal_derived_range_index, warn_ring_overflows)
 
 MinQMinFindRatio = 1.05
 
@@ -126,6 +126,10 @@ def reduction_provenance(technique, Sample, *, thickness_override=None,
             "num_points": num_points,
             "desmeared": bool(desmear_info),
         })
+        slivers = raw.get("SliversMerged")
+        if slivers:
+            prov["fx4_slivers_merged_upd"] = slivers.get("UPD")
+            prov["fx4_slivers_merged_i0"] = slivers.get("I0")
         prov.update(desmear_info or {})
     else:
         prov["num_points"] = num_points
@@ -195,6 +199,30 @@ def _importFlyscanFX4(file, filename):
     # they are used point by point with no gain and no timing correction.
     UPD_array = np.ravel(np.array(fly['upd_current']))
     Monitor = np.ravel(np.array(fly['I0_current']))
+    trigger_mode = fx4_flyscan_trigger_mode(fly)
+
+    def _full(name):
+        return np.ravel(np.array(fly[name])) if name in fly else None
+
+    UPD_sigma, I0_sigma = _full('upd_sigma'), _full('I0_sigma')
+    UPD_total, I0_total = _full('upd_total'), _full('I0_total')
+    channel_time = _full('channel_time')
+
+    # Ext. trig. only: fold the firmware's 1-2 sample "sliver" points back into
+    # the interval they were split from (fx4support.FX4_SLIVER_FRACTION), per
+    # box, before anything is paired with an AR position.  Bulb files and
+    # files without the marker are untouched, so they reduce bit-identically.
+    slivers_merged = {"UPD": 0, "I0": 0}
+    if is_ext_trig_mode(trigger_mode) and UPD_total is not None and I0_total is not None:
+        UPD_array, UPD_total, UPD_sigma, _, slivers_merged["UPD"] = merge_fx4_slivers(
+            UPD_array, UPD_total, UPD_sigma)
+        extra = {} if channel_time is None else {"channel_time": channel_time}
+        Monitor, I0_total, I0_sigma, extra, slivers_merged["I0"] = merge_fx4_slivers(
+            Monitor, I0_total, I0_sigma, extra=extra)
+        channel_time = extra.get("channel_time")
+        if any(slivers_merged.values()):
+            logging.info(f"{filename}: merged FX4 sliver points (Ext. trig. firmware fault): "
+                         f"UPD {slivers_merged['UPD']}, I0 {slivers_merged['I0']}.")
     num_elements = min(len(UPD_array), len(Monitor))
 
     # AR_PulsePositions is 8k-padded with zeros.  How a point pairs with a
@@ -208,7 +236,6 @@ def _importFlyscanFX4(file, filename):
     #   point i pairs with AR_PulsePositions[i] — the pairing shifts by one.
     #   The box records exactly as many points as there are pulse positions,
     #   so there is no junk tail point to drop.
-    trigger_mode = fx4_flyscan_trigger_mode(fly)
     ARangles = np.ravel(np.array(fly['AR_PulsePositions']))
     if not is_ext_trig_mode(trigger_mode):
         ARangles = ARangles[1:]
@@ -219,24 +246,22 @@ def _importFlyscanFX4(file, filename):
                      "truncating to the shorter.")
     num_elements = min(num_elements, len(ARangles))
 
-    def _fly_array(name):
-        if name not in fly:
-            return None
-        return np.ravel(np.array(fly[name]))[:num_elements]
+    def _cut(arr):
+        return None if arr is None else arr[:num_elements]
 
     ARangles = ARangles[:num_elements]
     UPD_array = UPD_array[:num_elements]
     Monitor = Monitor[:num_elements]
-    UPD_sigma = _fly_array('upd_sigma')
-    I0_sigma = _fly_array('I0_sigma')
-    UPD_total = _fly_array('upd_total')
-    I0_total = _fly_array('I0_total')
+    UPD_sigma = _cut(UPD_sigma)
+    I0_sigma = _cut(I0_sigma)
+    UPD_total = _cut(UPD_total)
+    I0_total = _cut(I0_total)
 
     # channel_time is derived by saveFlyData (N = I0_total/I0_current,
     # dt = N * sample_time).  It is a diagnostic, never a normalisation term,
     # but it is the per-point measurement time the smoothing needs.
     sample_time = lookup_many([fly], 'sample_time', 0.0) or 0.0
-    TimeInSec = _fly_array('channel_time')
+    TimeInSec = _cut(channel_time)
     if TimeInSec is None or len(TimeInSec) < num_elements:
         samples = mean_of_samples(I0_total, Monitor)
         if samples is not None and sample_time:
@@ -307,6 +332,7 @@ def _importFlyscanFX4(file, filename):
             "RangeIndex": range_index,
             "SampleTime": sample_time,
             "TriggerMode": trigger_mode,
+            "SliversMerged": slivers_merged,
             "AmpGain": None,
             "Channel": None,
             "VToFFactor": None,

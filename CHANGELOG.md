@@ -7,6 +7,22 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased] — 0.3.0.dev0
 
+### Fixed — FX4 "Ext. trig." sliver points (2026-12-06)
+
+- Firmware 26.10.151957 occasionally closes a fly-scan point twice at one
+  PSO edge, leaving a 1-2 sample "sliver" (0.2-0.4 ms) next to the real
+  interval: 0-18 per 8000 pulses, independently on each box, while the D1
+  edge counter stays exactly 2 x NumPulses. Left in, each sliver shifted
+  every later point one AR position (Q ~0.2-0.3 % high, up to ~1.3 %) and
+  put UPD and I0 out of step. `_importFlyscanFX4` now folds each sliver back
+  into the point it was split from (totals and counts add, sigma pooled,
+  channel_time summed) before pairing with `AR_PulsePositions`, Ext. trig.
+  files only; bulb files reduce bit-identically. A sliver is a point with
+  < 25 % of the median sample count of its 9 neighbours
+  (`fx4support.FX4_SLIVER_FRACTION`, `merge_fx4_slivers`). Merge counts go
+  to `RawData["SliversMerged"]` and provenance
+  `fx4_slivers_merged_upd` / `fx4_slivers_merged_i0`.
+
 ### Added — application icon
 
 - **Matilda has its own icon in the Dock, taskbar and window title bars.** Both GUIs (`matilda-gui`, `matilda-sample-plates`) used to show the generic Python icon. The icon (concentric scattering rings) is part of one family with pyIrena, Matilda, Anisa, Bernardyn and AIDA: the same tile shape and line weight, a colour per tool. Files: `matilda/gui/icon.py`, `matilda/gui/resources/app_icon.png` (shipped via `package-data`); the source SVG, `.icns` and `.ico` are in `icons/`.

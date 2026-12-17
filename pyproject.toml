@@ -71,7 +71,11 @@ Changelog = "https://github.com/APS-USAXS/Matilda/blob/main/CHANGELOG.md"
 # matplotlib is intentionally NOT listed here: it is a core headless dep.
 gui = [
     "PySide6>=6.4,<6.8",  # 6.8+ requires GLIBC 2.32; RHEL 8 only has GLIBC 2.28
-    "pyqtgraph",
+    # Floor matches Bernardyn (house alignment); production usaxscontrol has
+    # 0.14.0 (checked 2026-12-16).  No pyIrena-style !=6.7.* on PySide6:
+    # production runs 6.7.3, and sas_plot._SafeInfiniteLine covers the cursor
+    # crash pyIrena excludes 6.7 for (PLAN-scan-viewer.md §9).
+    "pyqtgraph>=0.13.7",
     "pyepics",
 ]
 # Install with: pip install matilda[dev]
@@ -84,7 +88,7 @@ dev = [
 #   pip install -e .[gui,dev]
 all = [
     "PySide6>=6.4,<6.8",  # 6.8+ requires GLIBC 2.32; RHEL 8 only has GLIBC 2.28
-    "pyqtgraph",
+    "pyqtgraph>=0.13.7",  # same floor as [gui]
     "pyepics",
     "pytest",
     "pytest-cov",

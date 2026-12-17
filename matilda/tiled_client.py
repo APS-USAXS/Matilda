@@ -395,9 +395,10 @@ class TiledClient:
         while offset < max_runs:
             limit = min(page_size, max_runs - offset)
             page = self.search(plan_names, since, until, limit, offset, sort)
-            yield from page.runs
-            offset += len(page.runs)
-            if len(page.runs) < limit or offset >= page.total:
+            runs = page.runs[:limit]           # never trust the server to cap the page
+            yield from runs
+            offset += len(runs)
+            if len(runs) < limit or offset >= page.total:
                 return
 
     # --- stream data -------------------------------------------------------

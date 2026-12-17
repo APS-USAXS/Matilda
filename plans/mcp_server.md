@@ -396,7 +396,7 @@ Tiled code in `matilda/mcp/`:
 | Tiled access, auth, throttle, typed errors | `tiled_client.TiledClient` (Phase 1) |
 | Plan registry (tune + find, later line/energy), search, field-selected download, decimation, energy tag | `scan_data` (Phase 1) |
 | Instrument-matching centroid / sigma / FWHM (apstools `SignalStatsCallback`) | `scan_analysis.signal_stats` (Phase 3) |
-| aievaluator `peak_metrics` (peak_x, centroid_com, FWHM, SNR) + `verdict_for` | `scan_analysis` (ported in scan viewer Phase 3, T3.6), thresholds in site config |
+| aievaluator `peak_metrics` (peak_x, centroid_com, FWHM, SNR) + `verdict_for` | `scan_analysis` (ported in scan viewer Phase 3, T3.5), thresholds in site config |
 | Overlay / trend PNG, headless | `plotData` tune plotting reworked in scan viewer Phase 4 |
 | Recorded Tiled fixtures | `TestData/tiled/` (scan viewer Phase 0) |
 

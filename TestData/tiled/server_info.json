@@ -1,0 +1,37 @@
+{
+ "api_version": 0,
+ "library_version": "0.2.3",
+ "queries": [
+  "fulltext",
+  "lookup",
+  "keys_filter",
+  "regex",
+  "eq",
+  "noteq",
+  "comparison",
+  "contains",
+  "in",
+  "notin",
+  "keypresent",
+  "like",
+  "specs",
+  "access_blob_filter",
+  "structure_family",
+  "scan_id",
+  "scan_id_range",
+  "partial_uid",
+  "time_range"
+ ],
+ "authentication": {
+  "required": false,
+  "providers": [],
+  "links": null
+ },
+ "links": {
+  "self": "http://usaxscontrol.xray.aps.anl.gov:8000/api/v1",
+  "documentation": "http://usaxscontrol.xray.aps.anl.gov:8000/api/v1/docs"
+ },
+ "meta": {
+  "root_path": "/api"
+ }
+}

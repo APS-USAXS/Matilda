@@ -60,7 +60,20 @@ simulated test runs.
 | Baseline has `monochromator_dcm_energy` in keV (2 values; ~0.05 s for one field) | Cheap energy tag per run (§5.4) |
 | No peak result is stored in the run. `terms_USAXS_center_AR` in a run's baseline is the *previous* tune's result | Drift must be computed from the scan data, or stored upstream (§6.1) |
 | bluesky-bits `axis_tuning.py`: all tunes use apstools `lineup2` with `SignalStatsCallback`, feature `centroid` (`stages.py: TUNE_METHOD_PEAK_CHOICE`) | Our "center" must reproduce apstools' centroid exactly. Validation: the centroid of run N equals the stored center in run N+1 (matched to ~1e-6 deg in a spot check) |
-| Axis and detector fields: ar → `a_stage_r`/`UPD`; mr → `m_stage_r`/`I0`; a2rp → `a_stage_r2p`/`UPD`; dx → `d_stage_x`/`UPD`; dy → `d_stage_y`/`UPD`. Each `find_*` uses the same fields as its tune and has more points (e.g. 61) | Same names as `usaxs_qmonitor/settings.py`. Keep them in one registry |
+| Axis and detector fields: ar → `a_stage_r`/`UPD`; mr → `m_stage_r`/`I0`; a2rp → `a_stage_r2p`/`UPD`; dx → `d_stage_x`/`UPD`; dy → `d_stage_y`/`UPD`. Each `find_*` uses the same fields as its tune (confirmed for `find_mr`, `find_a2rp` in Phase 0) and has more points (e.g. 61) | Same names as `usaxs_qmonitor/settings.py`. Keep them in one registry |
+
+**Phase 0 findings (2026-12-17, Tiled 0.2.3, no auth):**
+
+| Probe | Result | Consequence |
+|---|---|---|
+| Percent-encoded query parameters (`requests` `params=`) | accepted, for search, `filter[in]`, `time_range` and `select_metadata` | `TiledClient` uses `params=`; no hand-built query strings |
+| Primary request with a field that does not exist | the **whole request fails** with HTTP 400, `{"detail": "No such field <name>."}` | `fetch_scan` catches this specific 400, lists the columns (next row), resolves the fallback fields, and retries once |
+| Column listing | `GET search/<catalog>/<uid>/primary/data?fields=&omit_links=true`: ids of all columns, ~33 KB for 85 columns | Used only on the fallback path above |
+| Filter on `stop.exit_status` (`filter[noteq]`) | silently ignored (count unchanged) | Failed and aborted runs are flagged client-side from `select_metadata` (`exit_status: stop.exit_status` works there) |
+| Failed runs | exist, e.g. `tune_ar` with `abort` (partial primary data, 369 B) and several `tune_mr` with `fail` | The failed-run path is real; the fixture is `primary_tune_ar_1558.json` |
+| Stored tune results in the baseline | AR `terms_USAXS_center_AR` (= `ar_val_center`); MR `terms_USAXS_center_MR`; DX `terms_USAXS_DX0`; **DY `terms_SAXS_dy_in`**; **A2RP stores nothing** | Validation is possible for ar, mr, dx, dy, not a2rp |
+| What the stored value is (bluesky-bits `axis_tuning.py`) | the **motor readback after `lineup2` moved to the centroid**, and it is written **only if the statistics analysis succeeded** | No exact match is possible. A run whose analysis failed leaves the previous value, so the next run's baseline does not reflect it |
+| Fixture spot check | centroid(N) vs stored(N+1): ar 4300→4325 −2.1e-6 deg, ar 4325→4330 −1.5e-7, mr 2070→2073 −3.8e-7, but **mr 2067→2070 −1.5e-4** (2067's analysis did not update the center) | T3.2 uses a motor-resolution tolerance and must tolerate runs that did not update. The upstream stats stream (§6.1) removes the guesswork |
 
 ---
 
@@ -163,6 +176,10 @@ class Scan:
     `hints.dimensions` / `motors[0]` for x, and the first detector not in the
     `scaler0`/`fx4_` families for y. This is the logic already in
     `convertTune._derive_detector_key`, moved here.
+  - A missing field makes the server reject the whole request (HTTP 400
+    "No such field …", Phase 0). `fetch_scan` then lists the columns, resolves
+    the fallback and retries once. Typical cost is one extra ~33 KB request,
+    only when a registry entry is wrong.
   - This fallback is what lets a generic line or energy scan work later
     without a registry entry.
 - `decimate(runs, max_curves)` keeps the newest run and then every k-th run,
@@ -193,8 +210,12 @@ Default `scan_plans`:
 | `tune_dx` | tune | dx | `d_stage_x` | `UPD` | tophat |
 | `tune_dy` | tune | dy | `d_stage_y` | `UPD` | tophat |
 
-Verify the `find_mr` and `find_a2rp` field names against a live run in
-Phase 0.
+`find_mr` and `find_a2rp` field names confirmed against live runs (Phase 0,
+2026-12-17).
+
+Stored-result baseline fields per group, for validation and later display:
+ar `terms_USAXS_center_AR`, mr `terms_USAXS_center_MR`, dx `terms_USAXS_DX0`,
+dy `terms_SAXS_dy_in`, a2rp none.
 
 ---
 
@@ -270,10 +291,17 @@ Plan checkboxes are grouped by kind (Tunes / Find, later Line / Energy).
   (pysumreg): `centroid`, `sigma`, `fwhm`, `x_at_max_y`, `max_y`, `min_y`.
   The exact formulas (background handling, FWHM definition) are copied from
   the apstools source, and the docstring says so.
-- **Validation test** uses recorded fixtures: centroid(run N) ==
-  `terms_USAXS_center_AR` in the baseline of run N+1 (and likewise for MR,
-  DX0, DY0). A mismatch fails the test. These values are the instrument's
-  own, so "close enough" is not acceptable.
+- **Validation test** uses recorded fixtures: centroid(run N) against the
+  stored result in the baseline of run N+1 (AR `terms_USAXS_center_AR`, MR
+  `terms_USAXS_center_MR`, DX `terms_USAXS_DX0`, DY `terms_SAXS_dy_in`; A2RP
+  stores nothing).
+  - The stored value is the motor readback after moving to the centroid, so
+    the tolerance is the motor's positioning tolerance (to be read from its
+    configuration, e.g. `a_stage_r` tolerance). It is not "close enough by
+    eye".
+  - Runs whose analysis did not succeed leave the stored value unchanged
+    (fixture pair mr 2067→2070). The test picks pairs where the stored value
+    changed, or the upstream stats stream (§6.1) replaces this guesswork.
 - The same statistic applies to `peak` and `tophat` plans, because that is
   what the instrument uses for both. Top-hat edges and width (dx/dy) and model
   fits for rocking curves (Gauss, Lorentz, modified Lorentz, pseudo-Voigt;
@@ -496,7 +524,7 @@ Written 2026-12-17. Tick boxes as work lands. Each task should be one commit
 
 ### Phase 0 — probes and fixtures
 
-- [ ] **T0.1 Live probes** (read-only). Record the answers in §2 of this
+- [x] **T0.1 Live probes** (read-only). Record the answers in §2 of this
   file.
   - The server still reports `authentication.required: false`; note the
     Tiled version.
@@ -512,7 +540,7 @@ Written 2026-12-17. Tick boxes as work lands. Each task should be one commit
   - Baseline names of the stored centers for MR, AR, A2RP, DX and DY
     (`terms_USAXS_center_AR`, `terms_USAXS_center_MR`, DX0/DY0 names to
     confirm).
-- [ ] **T0.2 `scripts/record_tiled_fixtures.py`.** A dev helper, not
+- [x] **T0.2 `scripts/record_tiled_fixtures.py`.** A dev helper, not
   shipped, using `requests` only.
   - Arguments: `--server`, `--catalog`, `--out` (default `TestData/tiled/`).
   - Writes:
@@ -528,9 +556,13 @@ Written 2026-12-17. Tick boxes as work lands. Each task should be one commit
     - one each of `tune_a2rp`, `tune_dx`, `tune_dy`, `find_ar`, `find_mr`,
       `find_a2rp`
     - one failed or aborted run
-- [ ] **T0.3 Record and commit the fixtures** (keep the total under 100 KB).
+- [x] **T0.3 Record and commit the fixtures** (keep the total under 100 KB).
   Confirm the `find_mr` / `find_a2rp` fields and the DX0/DY0 baseline names,
   and fix the §4.3 registry table if they differ.
+  **Done 2026-12-17:** 31 files, 81 KB, plus `tests/test_tiled_fixtures.py`
+  (integrity of the set). Findings in §2.
+
+Phase 0 status: **done 2026-12-17.**
 
 ### Phase 1 — headless core
 
@@ -698,14 +730,14 @@ Written 2026-12-17. Tick boxes as work lands. Each task should be one commit
 - [ ] **T3.4 Stored-stats hook.** A placeholder in `fetch_scan` that reads
   the upstream `tune_stats` stream when present (§6.1). Keep it inactive
   until the stream exists.
-- [ ] **T3.5 Wrap-up.** Docs and CHANGELOG. Decide the version bump
-  (e.g. `0.3.0`) together with the merge of `feature/scan-viewer`, and open
-  the PR.
-- [ ] **T3.6 aievaluator port** (§6): `peak_metrics` and `verdict_for` into
+- [ ] **T3.5 aievaluator port** (§6): `peak_metrics` and `verdict_for` into
   `scan_analysis`, thresholds in site config. Tests are ported from
   aievaluator's tests, and a fixture check that the numbers equal what
   aievaluator reports for the same runs. GUI: a verdict column in the run
   table.
+- [ ] **T3.6 Wrap-up.** Docs and CHANGELOG. Decide the version bump
+  (e.g. `0.3.0`) together with the merge of `feature/scan-viewer`, and open
+  the PR.
 
 ### Phase 4 — daemon tune JPEGs (`feature/daemon-tune-plots`, outline)
 

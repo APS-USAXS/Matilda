@@ -1,0 +1,1715 @@
+{
+ "data": [
+  {
+   "id": "time",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx4_current_offsets_ch1",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx4_current_offsets_ch2",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx4_current_offsets_ch3",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx4_current_offsets_ch4",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx4_current_offset_calcs_ch1",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx4_current_offset_calcs_ch2",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx4_current_offset_calcs_ch3",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx4_current_offset_calcs_ch4",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx4_current_scales_ch1",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx4_current_scales_ch2",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx4_current_scales_ch3",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx4_current_scales_ch4",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx4_position_offset_x",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx4_position_offset_y",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx4_position_offset_calc_x",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx4_position_offset_calc_y",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx4_position_scale_x",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx4_position_scale_y",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "UPD",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "TRD",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx4_sumall_mean",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx4_sumall_fast",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx4_sumall_sigma",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx4_sumx_mean",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx4_sumx_fast",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx4_sumx_sigma",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx4_sumy_mean",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx4_sumy_fast",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx4_sumy_sigma",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx4_diffx_mean",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx4_diffx_fast",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx4_diffx_sigma",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx4_diffy_mean",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx4_diffy_fast",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx4_diffy_sigma",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx4_posx_mean",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx4_posx_fast",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx4_posx_sigma",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx4_posy_mean",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx4_posy_fast",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx4_posy_sigma",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx42_current_offsets_ch1",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx42_current_offsets_ch2",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx42_current_offsets_ch3",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx42_current_offsets_ch4",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx42_current_offset_calcs_ch1",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx42_current_offset_calcs_ch2",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx42_current_offset_calcs_ch3",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx42_current_offset_calcs_ch4",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx42_current_scales_ch1",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx42_current_scales_ch2",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx42_current_scales_ch3",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx42_current_scales_ch4",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx42_position_offset_x",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx42_position_offset_y",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx42_position_offset_calc_x",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx42_position_offset_calc_y",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx42_position_scale_x",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx42_position_scale_y",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "I0",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "I00",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx42_sumall_mean",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx42_sumall_fast",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx42_sumall_sigma",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx42_sumx_mean",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx42_sumx_fast",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx42_sumx_sigma",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx42_sumy_mean",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx42_sumy_fast",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx42_sumy_sigma",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx42_diffx_mean",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx42_diffx_fast",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx42_diffx_sigma",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx42_diffy_mean",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx42_diffy_fast",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx42_diffy_sigma",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx42_posx_mean",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx42_posx_fast",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx42_posx_sigma",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx42_posy_mean",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx42_posy_fast",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "fx42_posy_sigma",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "a_stage_r",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "a_stage_r_user_setpoint",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB",
+     "a55bc65d-2b1a-4880-9142-c8362c053209",
+     "primary",
+     "data"
+    ],
+    "structure_family": null,
+    "specs": null,
+    "metadata": null,
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  }
+ ],
+ "error": null,
+ "links": {
+  "self": "http://usaxscontrol.xray.aps.anl.gov:8000/api/v1/search/usaxs_MongoDB/a55bc65d-2b1a-4880-9142-c8362c053209/primary/data?page[offset]=0&page[limit]=300",
+  "first": "http://usaxscontrol.xray.aps.anl.gov:8000/api/v1/search/usaxs_MongoDB/a55bc65d-2b1a-4880-9142-c8362c053209/primary/data?page[offset]=0&page[limit]=300",
+  "last": "http://usaxscontrol.xray.aps.anl.gov:8000/api/v1/search/usaxs_MongoDB/a55bc65d-2b1a-4880-9142-c8362c053209/primary/data?page[offset]=0&page[limit]=300",
+  "next": null,
+  "prev": null
+ },
+ "meta": {
+  "count": 85
+ }
+}

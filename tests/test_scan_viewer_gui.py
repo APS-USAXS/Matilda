@@ -11,7 +11,12 @@ import time
 import numpy as np
 import pytest
 
-pytest.importorskip("matilda.gui._qt")
+# The shim raises a plain ImportError (with advice), not ModuleNotFoundError,
+# which pytest >= 9 importorskip no longer treats as "skip".
+try:
+    import matilda.gui._qt  # noqa: F401
+except ImportError:
+    pytest.skip("Qt binding not available", allow_module_level=True)
 pytest.importorskip("pyqtgraph")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 

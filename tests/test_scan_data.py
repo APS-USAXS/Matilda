@@ -277,3 +277,78 @@ def test_write_scans_csv(tmp_path):
     assert lines[1] == ",".join(sd.CSV_COLUMNS)
     assert lines[2].split(",")[0] == "a" and lines[2].endswith("1.0,10.0")
     assert lines[4].split(",")[5] == ""                  # unknown energy left empty
+
+
+# --- peak analysis and the stored-stats hook (Phase 3) ------------------------------
+
+class StatsSession(FixtureSession):
+    """Adds a synthetic ``signal_stats`` stream (apstools >= 1.7.10 lineup2) to
+    tune_ar #4330; the beamline does not write it yet."""
+
+    STATS = {"lineup2_signal_stats_centroid": [8.84123], "lineup2_signal_stats_fwhm": [0.0011],
+             "lineup2_signal_stats_success": [True], "lineup2_signal_stats_max_y": [1.5e7]}
+
+    def get(self, url, params=None, timeout=None):
+        if url.endswith("/signal_stats/data"):
+            self.calls.append(url)
+            fields = [v for k, v in params if k == "field"]
+            for name in fields:
+                if name not in self.STATS:
+                    return Resp(400, {"detail": f"No such field {name}."})
+            return Resp(200, {name: self.STATS[name] for name in fields})
+        return super().get(url, params, timeout)
+
+
+def with_streams(run, *streams):
+    return RunSummary(**{**run.__dict__, "stream_names": streams})
+
+
+def test_stream_names_parsed_from_search():
+    entry = {"id": "u1", "attributes": {"metadata": {"selected": {
+        "plan_name": "tune_ar", "stream_names": ["baseline", "primary"]}}}}
+    assert RunSummary.from_search_entry(entry).stream_names == ("baseline", "primary")
+    assert summary("tune_ar", 4330).stream_names == ()        # older fixtures: unknown
+
+
+def test_no_stats_request_without_the_stream(client, registry):
+    run = with_streams(summary("tune_ar", 4330), "baseline", "primary")
+    scan = sd.fetch_scan(client, run, registry.get("tune_ar"))
+    assert scan.stored_stats == {}
+    assert not any("signal_stats" in c for c in client.session.calls)
+
+
+def test_stored_stats_read_when_listed(registry):
+    client = TiledClient("http://tiled.test:8000", CAT, session=StatsSession(),
+                         min_interval_s=0.0)
+    run = with_streams(summary("tune_ar", 4330), "baseline", "primary", "signal_stats")
+    scan = sd.fetch_scan(client, run, registry.get("tune_ar"))
+    assert scan.stored_stats == {"centroid": 8.84123, "fwhm": 0.0011, "success": 1.0,
+                                 "max_y": 1.5e7}               # missing keys dropped
+    s = scan.analyse()
+    assert s.source == "stored" and s.center == 8.84123 and s.success is True
+    assert scan.center == 8.84123
+
+
+def test_analyse_fetched_scan(client, registry):
+    scan = sd.fetch_scan(client, summary("tune_mr", 2073), registry.get("tune_mr"))
+    assert scan.summary is None and scan.center is None
+    s = scan.analyse()
+    assert scan.summary is s and s.source == "computed" and s.success is True
+    assert abs(s.center - 8.84115) < 1e-4 and s.verdict == "good"
+
+
+def test_write_summary_csv(tmp_path, client, registry):
+    scans = [sd.fetch_scan(client, summary(p, n), registry.get(p))
+             for p, n in (("tune_ar", 4330), ("tune_ar", 1558))]
+    path = tmp_path / "summary.csv"
+    assert sd.write_summary_csv(scans, path) == 2
+    lines = path.read_text().splitlines()
+    assert lines[0].startswith("# Matilda scan viewer peak summary")
+    header = lines[1].split(",")
+    assert header == list(sd.SUMMARY_COLUMNS)
+    first = dict(zip(header, lines[2].split(","), strict=True))
+    assert first["scan_id"] == "4330" and first["lineup_success"] == "True"
+    assert first["verdict"] == "bad" and first["verdict_reason"].startswith("fwhm=")
+    assert float(first["center"]) == pytest.approx(scans[0].center)
+    aborted = dict(zip(header, lines[3].split(","), strict=True))
+    assert aborted["verdict"] == "bad" and aborted["verdict_reason"] == "exit_status=abort"

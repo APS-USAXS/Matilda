@@ -64,6 +64,12 @@ To go back to the defaults, delete the file. The next daemon start (or
 | `scan_viewer_max_curves` | `50` | Most curves overlaid in one scan viewer plot. Older runs are thinned to stay under it. |
 | `scan_viewer_max_runs` | `1000` | Most runs listed per scan viewer refresh. |
 | `energy_tolerance_keV` | `0.005` | Runs whose X-ray energies differ by more than this (5 eV) are flagged when compared. |
+| `tune_verdict_snr_min` | `5.0` | Tune good/bad verdict: "bad" if (peak − median of the scan edges) / spread of the edges is below this. |
+| `tune_verdict_fwhm_max_fraction` | `0.5` | Tune verdict: "bad" if the FWHM is wider than this fraction of the scan range. |
+| `tune_verdict_edge_fraction` | `0.05` | Tune verdict: "bad" if the maximum lies within this fraction of the scan range from either end. |
+
+The three `tune_verdict_*` defaults are aievaluator's, so both tools give the
+same verdict for the same scan.
 
 The generated file also contains an `_about` note and a `_help` block that
 describes each key. Matilda ignores every key that starts with `_`.

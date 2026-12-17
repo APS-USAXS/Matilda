@@ -83,6 +83,10 @@ DEFAULTS: dict = {
     "scan_viewer_max_curves": 50,
     "scan_viewer_max_runs": 1000,
     "energy_tolerance_keV": 0.005,
+    # Tune good/bad verdict (scan_analysis.verdict_for); aievaluator's values.
+    "tune_verdict_snr_min": 5.0,
+    "tune_verdict_fwhm_max_fraction": 0.5,
+    "tune_verdict_edge_fraction": 0.05,
 }
 
 # Written into the file next to the values (JSON has no comments).
@@ -114,6 +118,12 @@ HELP: dict = {
     "scan_viewer_max_runs": "Most runs listed per scan viewer refresh.",
     "energy_tolerance_keV": "Runs whose X-ray energies differ by more than this are flagged "
                             "(0.005 keV = 5 eV).",
+    "tune_verdict_snr_min": "Tune verdict: a scan is 'bad' if its peak height above the "
+                            "edge median, divided by the edge spread, is below this.",
+    "tune_verdict_fwhm_max_fraction": "Tune verdict: 'bad' if the FWHM exceeds this "
+                                      "fraction of the scan range.",
+    "tune_verdict_edge_fraction": "Tune verdict: 'bad' if the maximum lies within this "
+                                  "fraction of the scan range from either end.",
 }
 
 # Keys whose value may also be null.

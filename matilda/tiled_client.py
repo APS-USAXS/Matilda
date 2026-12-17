@@ -52,7 +52,7 @@ SELECT_METADATA = (
     "{plan_name:start.plan_name,time:start.time,scan_id:start.scan_id,"
     "uid:start.uid,motors:start.motors,detectors:start.detectors,"
     "hints:start.hints,num_points:start.num_points,"
-    "exit_status:stop.exit_status}"
+    "exit_status:stop.exit_status,stream_names:summary.stream_names}"
 )
 
 # Largest page Tiled serves for a search in one request.
@@ -166,6 +166,8 @@ class RunSummary:
         hints: Start-document ``hints`` (plot axes), or None.
         num_points: Planned number of points, or None.
         exit_status: 'success', 'fail', 'abort', ... ; None while running.
+        stream_names: Streams of the run (``summary.stream_names``), e.g.
+            ('baseline', 'primary'); empty when the server did not say.
     """
 
     uid: str
@@ -177,6 +179,7 @@ class RunSummary:
     hints: dict | None = None
     num_points: int | None = None
     exit_status: str | None = None
+    stream_names: tuple[str, ...] = ()
 
     @property
     def finished(self) -> bool:
@@ -215,6 +218,7 @@ class RunSummary:
             hints=md.get("hints"),
             num_points=md.get("num_points"),
             exit_status=md.get("exit_status"),
+            stream_names=tuple(md.get("stream_names") or ()),
         )
 
 

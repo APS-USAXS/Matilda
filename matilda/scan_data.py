@@ -11,7 +11,8 @@ v1 covers the alignment scans (tune_* and find_*); any other 1-D plan works
 through the metadata fallback (x from the plot hints or the first motor, y
 from the first detector that is not a housekeeping channel).
 
-Core module: numpy + matilda.tiled_client only; no Qt, no matplotlib.
+Core module: numpy + matilda.tiled_client / scan_analysis only; no Qt, no
+matplotlib.
 
 Public API
 ----------
@@ -23,7 +24,7 @@ decimate(items, max_curves)
 group_of(run, registry), default_selection(runs, registry, max_curves),
 every_nth_selection(runs, registry, n)
 energy_mismatch(scans, tol_keV), energy_segments(scans, tol_keV)
-write_scans_csv(scans, file)
+write_scans_csv(scans, file), write_summary_csv(scans, file)
 ScanCache
 """
 
@@ -40,6 +41,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from .scan_analysis import ScanSummary, VerdictThresholds, summarize
 from .tiled_client import RunSummary, TiledBadResponse, TiledClient, TiledNoSuchField
 
 logger = logging.getLogger(__name__)
@@ -49,6 +51,13 @@ SHAPES = ("peak", "tophat", "none")
 
 # Baseline field holding the monochromator energy in keV.
 ENERGY_FIELD = "monochromator_dcm_energy"
+
+# Peak statistics apstools >= 1.7.10 ``lineup2`` writes into the run (stream
+# ``signal_stats``, device ``lineup2_signal_stats``; PLAN-scan-viewer.md §6.1).
+# Read only when the run lists the stream, so older runs cost nothing extra.
+STATS_STREAM = "signal_stats"
+STATS_PREFIX = "lineup2_signal_stats_"
+STATS_KEYS = ("centroid", "fwhm", "sigma", "x_at_max_y", "max_y", "min_y", "success")
 
 # Column / detector names that are never the plotted signal.  ``scaler0*``
 # are the old scaler's own channels; ``fx4``/``fx42`` are the FX4
@@ -179,6 +188,9 @@ class Scan:
         x_field, y_field: Columns they came from.
         baseline: First baseline reading of each fetched baseline field
             (energy, stored result); fields that were missing are absent.
+        stored_stats: The run's own peak statistics (``signal_stats``
+            stream; keys from STATS_KEYS), empty for runs without it.
+        summary: Peak analysis, filled by :meth:`analyse`.
     """
 
     run: RunSummary
@@ -188,6 +200,19 @@ class Scan:
     x_field: str
     y_field: str
     baseline: dict[str, float] = field(default_factory=dict)
+    stored_stats: dict[str, float] = field(default_factory=dict)
+    summary: ScanSummary | None = field(default=None, compare=False)
+
+    def analyse(self, thresholds: VerdictThresholds | None = None) -> ScanSummary:
+        """Compute (and keep in ``summary``) the peak statistics and verdict."""
+        self.summary = summarize(self.x, self.y, self.run.exit_status, thresholds,
+                                 stored=self.stored_stats or None)
+        return self.summary
+
+    @property
+    def center(self) -> float | None:
+        """The instrument's centroid (after :meth:`analyse`), else None."""
+        return self.summary.center if self.summary else None
 
     @property
     def uid(self) -> str:
@@ -280,22 +305,38 @@ def _resolve_axes(run: RunSummary, plan: ScanPlan | None,
     return x, y
 
 
-def _baseline(client: TiledClient, uid: str, fields: list[str]) -> dict[str, float]:
-    """First reading of each baseline field; missing fields are dropped, never fatal."""
+def _stream_values(client: TiledClient, uid: str, stream: str, fields: list[str],
+                   index: int = 0) -> dict[str, float]:
+    """One reading (``index``) of each field of a stream; missing fields are
+    dropped, never fatal."""
     fields = list(dict.fromkeys(fields))
     while fields:
         try:
-            cols = client.stream_columns(uid, "baseline", fields)
+            cols = client.stream_columns(uid, stream, fields)
         except TiledNoSuchField as exc:
             if exc.field not in fields:
                 return {}
             fields.remove(exc.field)
             continue
         except TiledBadResponse as exc:
-            logger.info(f"No baseline for {uid}: {exc}")
+            logger.info(f"No {stream} stream for {uid}: {exc}")
             return {}
-        return {name: float(values[0]) for name, values in cols.items() if values.size}
+        return {name: float(values[index]) for name, values in cols.items() if values.size}
     return {}
+
+
+def _baseline(client: TiledClient, uid: str, fields: list[str]) -> dict[str, float]:
+    """First baseline reading of each field (the values at the start of the run)."""
+    return _stream_values(client, uid, "baseline", fields)
+
+
+def _stored_stats(client: TiledClient, run: RunSummary) -> dict[str, float]:
+    """The run's own ``signal_stats`` (last reading), keys without the prefix."""
+    if STATS_STREAM not in run.stream_names:
+        return {}
+    values = _stream_values(client, run.uid, STATS_STREAM,
+                            [STATS_PREFIX + key for key in STATS_KEYS], index=-1)
+    return {name[len(STATS_PREFIX):]: value for name, value in values.items()}
 
 
 def fetch_scan(client: TiledClient, run: RunSummary, plan: ScanPlan | None = None,
@@ -354,7 +395,7 @@ def fetch_scan(client: TiledClient, run: RunSummary, plan: ScanPlan | None = Non
     if want_baseline:
         fields = [ENERGY_FIELD] + ([plan.result_field] if plan and plan.result_field else [])
         baseline = _baseline(client, run.uid, fields)
-    return Scan(run, plan, x, y, x_field, y_field, baseline)
+    return Scan(run, plan, x, y, x_field, y_field, baseline, _stored_stats(client, run))
 
 
 def _list_columns(client: TiledClient, run: RunSummary) -> list[str] | None:
@@ -485,6 +526,47 @@ def write_scans_csv(scans: Iterable[Scan], file) -> int:
                              energy, scan.x_field, scan.y_field, repr(float(xv)),
                              repr(float(yv))))
             rows += 1
+    return rows
+
+
+SUMMARY_COLUMNS = ("uid", "plan_name", "scan_id", "start_time", "exit_status", "energy_keV",
+                   "x_field", "y_field", "center", "fwhm", "sigma", "x_at_max_y", "max_y",
+                   "min_y", "lineup_success", "lineup_reasons", "stats_source", "centroid_com", "snr",
+                   "verdict", "verdict_reason", "stored_result_at_start")
+
+
+def write_summary_csv(scans: Iterable[Scan], file,
+                      thresholds: VerdictThresholds | None = None) -> int:
+    """Write one row per scan with its peak statistics; returns the row count.
+
+    ``center`` is the instrument's centroid (scan_analysis.signal_stats);
+    ``stored_result_at_start`` is the plan's result field read at the start of
+    the run, i.e. the previous successful run's result.  Scans not analysed
+    yet are analysed here with ``thresholds``.
+    """
+    if isinstance(file, (str, bytes)) or hasattr(file, "__fspath__"):
+        with open(file, "w", newline="", encoding="utf-8") as fh:
+            return write_summary_csv(scans, fh, thresholds)
+    writer = csv.writer(file)
+    file.write(f"# Matilda scan viewer peak summary, "
+               f"{datetime.datetime.now().astimezone().isoformat(timespec='seconds')}\n")
+    writer.writerow(SUMMARY_COLUMNS)
+
+    def cell(value):
+        return "" if value is None else repr(value) if isinstance(value, float) else value
+
+    rows = 0
+    for scan in scans:
+        s = scan.summary or scan.analyse(thresholds)
+        run = scan.run
+        start = (datetime.datetime.fromtimestamp(run.time).isoformat(timespec="seconds")
+                 if run.time is not None else "")
+        writer.writerow([cell(v) for v in (
+            run.uid, run.plan_name, run.scan_id, start, run.exit_status, scan.energy_keV,
+            scan.x_field, scan.y_field, s.center, s.fwhm, s.sigma, s.x_at_max_y, s.max_y,
+            s.min_y, s.success, "; ".join(s.reasons), s.source, s.centroid_com, s.snr,
+            s.verdict, s.verdict_reason, scan.stored_result)])
+        rows += 1
     return rows
 
 

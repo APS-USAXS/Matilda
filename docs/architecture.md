@@ -240,6 +240,35 @@ Key functions: `FindLastScanData`, `FindLastBlankScan`, `FindScanDataByName`
 Default server: `http://usaxscontrol.xray.aps.anl.gov:8000` / catalog: `usaxs_MongoDB`.
 Server, port, catalog and timeout come from the site config (`tiled_*` keys).
 
+**`matilda/tiled_client.py`**
+Auth-ready, throttled Tiled REST client used by the scan viewer (later also
+the daemon and matilda-mcp).  `TiledClient` (`server_info`, `search` /
+`iter_search` → `RunSummary`, field-selected `stream_columns`,
+`list_columns`), typed errors (`TiledUnavailable`, `TiledAuthError`,
+`TiledBadResponse`, `TiledNoSuchField`), pluggable `AuthProvider` (only
+`NoAuth` today).  requests + numpy only.  `readfromtiled.py` still serves
+the daemon's reduction queries; it moves onto this client when Tiled gets
+authentication (PLAN-scan-viewer.md, Phase 5).
+
+**`matilda/scan_data.py`**
+1-D Bluesky scans (tune/find scans first) from Tiled: `ScanPlan` registry
+from the `scan_plans` config key, `find_runs`, `fetch_scan` (registry
+fields, else run metadata; recovers once from a missing column), `decimate`,
+`energy_mismatch` / `energy_segments`, `write_scans_csv` /
+`write_summary_csv`, `ScanCache`; `Scan.analyse()` attaches the peak summary
+and `fetch_scan` reads the run's own `signal_stats` stream when the run lists
+it.  numpy + `tiled_client` / `scan_analysis` only.  Live demo:
+`python -m matilda.scan_data [hours]`.
+
+**`matilda/scan_analysis.py`**
+Peak statistics of alignment scans.  `signal_stats` / `lineup_success`
+reproduce what the instrument computes (apstools `xy_statistics` and the
+`lineup2` peak test; centroid = sum(x·y)/sum(y), raw y), validated against
+the centers the tunes stored.  `peak_metrics` / `verdict_for` are
+aievaluator's tune QC, ported unchanged (thresholds: `tune_verdict_*`).
+`summarize` → `ScanSummary` combines both.  numpy only.  Reference values
+from the original implementations: `TestData/scan_analysis/`.
+
 **`matilda/config.py`**
 Site configuration: `~/.matilda/config.json` (or `$MATILDA_CONFIG`), merged
 over the built-in 12-ID-E defaults (`DEFAULTS`).  Importing it only reads the

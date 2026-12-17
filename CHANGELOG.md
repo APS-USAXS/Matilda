@@ -5,7 +5,71 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
-## [Unreleased] — 0.3.0.dev0
+## [0.3.0] — 2026-12-17
+
+### Added — Scan Viewer peak analysis (2026-12-17)
+
+- `matilda/scan_analysis.py`: the peak center, FWHM and peak test exactly as
+  the tune computes them (apstools `lineup2`: centroid = sum(x·y)/sum(y), raw
+  y). Checked against the centers the tunes stored. Also aievaluator's
+  good / bad tune verdict, ported unchanged; its thresholds are site
+  settings (`tune_verdict_snr_min`, `tune_verdict_fwhm_max_fraction`,
+  `tune_verdict_edge_fraction`).
+- Scan Viewer: Verdict, Center, FWHM and Max columns with the reasons in
+  tooltips; "Shift to center"; a trend plot of center / FWHM / max vs time
+  under the curves, broken at energy changes; "Export table…" (one row per
+  scan).
+- Runs written by apstools ≥ 1.7.10 carry their own `signal_stats` stream;
+  the viewer shows those stored values when present. The search now also
+  returns each run's stream names, so there are no extra requests.
+
+### Fixed — Linux GUI start-up messages (2026-12-17)
+
+- All Matilda GUIs: no more `Could not find the Qt platform plugin
+  "wayland"` and `Qt: Session management error` lines on RHEL 8 Wayland
+  desktops (`_qt.prepare_platform_env`).
+
+### Added — Scan Viewer GUI, `matilda-scans` (2026-12-17)
+
+Staff tool for the instrument's tune and find scans stored in Tiled
+(`tune_mr/ar/a2rp/dx/dy`, `find_mr/ar/a2rp`). It replaces the Igor "Bluesky
+Plots" panel for these scans. User guide: `docs/scan-viewer.md`.
+
+- Pick scan types and a time window (quick "last 1 h … 3 d" buttons or a
+  date range). Runs are listed newest first; the checked ones are overlaid,
+  one tab per axis.
+- Long windows are thinned to "Max curves" per tab (newest kept, then evenly
+  spaced) and only checked runs are downloaded. Downloads run in the
+  background, throttled and cancellable, and are cached for the session.
+- Up to 10 curves get distinct colours and a legend; more are coloured by
+  time. Find scans are dashed, failed or aborted runs dotted and grey in the
+  table.
+- An orange banner, and orange energies in the table, when compared runs
+  differ by more than 5 eV.
+- Normalise to max, click a curve to identify it, CSV and image export,
+  optional auto-refresh, server and login status, remembered window state.
+
+### Added — scan viewer core (2026-12-17)
+
+Headless groundwork for the `matilda-scans` staff tool, which plots tune and
+find scans from Tiled (replacing the Igor Bluesky reader for tunes). Design
+and task list: `PLAN-scan-viewer.md`. No change to the daemon or the
+reduction path.
+
+- `matilda/tiled_client.py`: Tiled client with a request throttle (protects
+  the beamline server), typed errors, and an authentication hook ready for
+  API-key or token login (only "no login" today). It downloads only the
+  columns needed (~1 kB per tune instead of ~24 kB).
+- `matilda/scan_data.py`: scan-plan registry (`tune_mr/ar/a2rp/dx/dy`,
+  `find_mr/ar/a2rp`), run search, download with a fallback to run metadata,
+  decimation of long series, energy checks (±5 eV) and a session cache.
+- Site config keys `tiled_url`, `tiled_auth`, `tiled_min_interval_s`,
+  `scan_plans`, `scan_viewer_max_curves`, `scan_viewer_max_runs`,
+  `energy_tolerance_keV` (see `docs/configuration.md`). Existing config files
+  load unchanged.
+- Recorded Tiled responses in `TestData/tiled/` (from
+  `scripts/record_tiled_fixtures.py`) so the tests run without a server.
+- `pyqtgraph>=0.13.7` floor in the `[gui]` extra, matching Bernardyn.
 
 ### Fixed — FX4 "Ext. trig." sliver points (2026-12-06)
 

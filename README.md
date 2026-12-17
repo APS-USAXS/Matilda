@@ -11,6 +11,7 @@ beamline staff. End users normally only need the GUIs.
 |---|---|
 | **matilda-gui** | Interactive USAXS/SAXS/WAXS data reduction. Open an HDF5 file, tune parameters, see calibrated I(Q) immediately, save back to NXcanSAS. |
 | **matilda-sample-plates** | Sample-plate position editor. Place samples on a plate image, fill in names/thicknesses, export a Bluesky `.mac` command file for the beamline. |
+| **matilda-scans** | Scan Viewer (staff). Overlay the instrument's tune and find scans from the Tiled server and follow drift over hours to days, with a warning when compared scans differ in X-ray energy. |
 | **matilda** (daemon) | Beamline service that polls the Tiled server every few seconds and reduces new data automatically. Runs only on `usaxscontrol.xray.aps.anl.gov`. |
 
 ---
@@ -47,6 +48,7 @@ conda activate matilda
 
 matilda-gui              # data reduction GUI
 matilda-sample-plates    # sample plate setup GUI
+matilda-scans            # scan viewer: tune/find scans from Tiled (staff)
 ```
 
 ---
@@ -58,6 +60,7 @@ matilda-sample-plates    # sample plate setup GUI
 | [docs/installation.md](docs/installation.md) | All users | Conda install, updates, platform notes |
 | [docs/matilda-gui.md](docs/matilda-gui.md) | End users | Data reduction GUI user guide |
 | [docs/sample-plate-setup.md](docs/sample-plate-setup.md) | End users | Sample plate setup GUI user guide |
+| [docs/scan-viewer.md](docs/scan-viewer.md) | Beamline staff | Scan Viewer: tune and find scans from Tiled |
 | [docs/service.md](docs/service.md) | Beamline staff | Daemon, systemd service, log files |
 | [docs/operations.md](docs/operations.md) | Beamline staff | Auto-calibration (pynika), auto-analysis and merging (pyirena) |
 | [docs/architecture.md](docs/architecture.md) | Developers | Module map, data dictionary, file layout |
@@ -162,9 +165,12 @@ matilda/                Python package
 ├── supportFunctions.py Shared numerical helpers
 ├── hdf5code.py         NXcanSAS read/write
 ├── config.py           Site configuration (~/.matilda/config.json)
+├── tiled_client.py     Tiled REST client (throttled, auth-ready)
+├── scan_data.py        Tune/find scans from Tiled for the scan viewer
 ├── plotData.py         Headless JPEG plot export
 └── gui/
     ├── data_reduction/ matilda-gui application
+    ├── scan_viewer/    matilda-scans application
     └── sample_plate_setup.py   matilda-sample-plates application
 
 docs/                   User and developer documentation

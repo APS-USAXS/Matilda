@@ -10,7 +10,7 @@ name = "Matilda"
 # also meant a shallow CI checkout or a tarball install reported a bogus
 # version into every NXcanSAS file written by hdf5code.py.
 # Bump this here, then tag the release with the matching v<version>.
-version = "0.3.0.dev0"
+version = "0.3.0"
 description = "Live data processing package for USAXS/SAXS/WAXS instrument"
 readme = "README.md"
 authors = [
@@ -71,7 +71,11 @@ Changelog = "https://github.com/APS-USAXS/Matilda/blob/main/CHANGELOG.md"
 # matplotlib is intentionally NOT listed here: it is a core headless dep.
 gui = [
     "PySide6>=6.4,<6.8",  # 6.8+ requires GLIBC 2.32; RHEL 8 only has GLIBC 2.28
-    "pyqtgraph",
+    # Floor matches Bernardyn (house alignment); production usaxscontrol has
+    # 0.14.0 (checked 2026-12-16).  No pyIrena-style !=6.7.* on PySide6:
+    # production runs 6.7.3, and sas_plot._SafeInfiniteLine covers the cursor
+    # crash pyIrena excludes 6.7 for (PLAN-scan-viewer.md §9).
+    "pyqtgraph>=0.13.7",
     "pyepics",
 ]
 # Install with: pip install matilda[dev]
@@ -84,7 +88,7 @@ dev = [
 #   pip install -e .[gui,dev]
 all = [
     "PySide6>=6.4,<6.8",  # 6.8+ requires GLIBC 2.32; RHEL 8 only has GLIBC 2.28
-    "pyqtgraph",
+    "pyqtgraph>=0.13.7",  # same floor as [gui]
     "pyepics",
     "pytest",
     "pytest-cov",
@@ -101,6 +105,7 @@ matilda = "matilda.matilda:main"
 # GUI tool entry points (require pip install matilda[gui]):
 matilda-sample-plates = "matilda.gui.sample_plate_setup:run_sample_plate_setup"
 matilda-gui = "matilda.gui.data_reduction:main"
+matilda-scans = "matilda.gui.scan_viewer:main"
 
 [tool.setuptools.packages.find]
 # Package matilda/ and its subpackages (gui/, gui/data_reduction/, reduction/).

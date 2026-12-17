@@ -1,0 +1,10 @@
+{
+ "request_fields": [
+  "UPD",
+  "no_such_field"
+ ],
+ "status": 400,
+ "body": {
+  "detail": "No such field no_such_field."
+ }
+}

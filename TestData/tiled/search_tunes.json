@@ -1,0 +1,895 @@
+{
+ "data": [
+  {
+   "id": "2eee8155-acea-4df1-b455-0b1e92a6a34d",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB"
+    ],
+    "structure_family": "container",
+    "specs": null,
+    "metadata": {
+     "selected": {
+      "plan_name": "tune_a2rp",
+      "time": 1797527736.4677408,
+      "scan_id": 4331,
+      "uid": "2eee8155-acea-4df1-b455-0b1e92a6a34d",
+      "motors": [
+       "a_stage_r2p"
+      ],
+      "detectors": [
+       "UPD",
+       "fx4",
+       "fx42"
+      ],
+      "hints": {
+       "dimensions": [
+        [
+         [
+          "a_stage_r2p"
+         ],
+         "primary"
+        ]
+       ]
+      },
+      "num_points": 31,
+      "exit_status": "success"
+     }
+    },
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "a55bc65d-2b1a-4880-9142-c8362c053209",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB"
+    ],
+    "structure_family": "container",
+    "specs": null,
+    "metadata": {
+     "selected": {
+      "plan_name": "tune_ar",
+      "time": 1797527727.5240965,
+      "scan_id": 4330,
+      "uid": "a55bc65d-2b1a-4880-9142-c8362c053209",
+      "motors": [
+       "a_stage_r"
+      ],
+      "detectors": [
+       "UPD",
+       "fx4",
+       "fx42"
+      ],
+      "hints": {
+       "dimensions": [
+        [
+         [
+          "a_stage_r"
+         ],
+         "primary"
+        ]
+       ]
+      },
+      "num_points": 31,
+      "exit_status": "success"
+     }
+    },
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "1e98d0e3-9f78-4613-9d87-f6024eb34096",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB"
+    ],
+    "structure_family": "container",
+    "specs": null,
+    "metadata": {
+     "selected": {
+      "plan_name": "tune_a2rp",
+      "time": 1797526901.4205785,
+      "scan_id": 4326,
+      "uid": "1e98d0e3-9f78-4613-9d87-f6024eb34096",
+      "motors": [
+       "a_stage_r2p"
+      ],
+      "detectors": [
+       "UPD",
+       "fx4",
+       "fx42"
+      ],
+      "hints": {
+       "dimensions": [
+        [
+         [
+          "a_stage_r2p"
+         ],
+         "primary"
+        ]
+       ]
+      },
+      "num_points": 31,
+      "exit_status": "success"
+     }
+    },
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "b0253001-009f-43a7-b9ce-63bc2c3dd971",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB"
+    ],
+    "structure_family": "container",
+    "specs": null,
+    "metadata": {
+     "selected": {
+      "plan_name": "tune_ar",
+      "time": 1797526892.4277394,
+      "scan_id": 4325,
+      "uid": "b0253001-009f-43a7-b9ce-63bc2c3dd971",
+      "motors": [
+       "a_stage_r"
+      ],
+      "detectors": [
+       "UPD",
+       "fx4",
+       "fx42"
+      ],
+      "hints": {
+       "dimensions": [
+        [
+         [
+          "a_stage_r"
+         ],
+         "primary"
+        ]
+       ]
+      },
+      "num_points": 31,
+      "exit_status": "success"
+     }
+    },
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "8537bbeb-c357-4d13-a1d4-ba27aca5cb2c",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB"
+    ],
+    "structure_family": "container",
+    "specs": null,
+    "metadata": {
+     "selected": {
+      "plan_name": "tune_a2rp",
+      "time": 1797525977.2074237,
+      "scan_id": 4301,
+      "uid": "8537bbeb-c357-4d13-a1d4-ba27aca5cb2c",
+      "motors": [
+       "a_stage_r2p"
+      ],
+      "detectors": [
+       "UPD",
+       "fx4",
+       "fx42"
+      ],
+      "hints": {
+       "dimensions": [
+        [
+         [
+          "a_stage_r2p"
+         ],
+         "primary"
+        ]
+       ]
+      },
+      "num_points": 31,
+      "exit_status": "success"
+     }
+    },
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "6dc6aab5-9fff-424a-91c0-8cd646320951",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB"
+    ],
+    "structure_family": "container",
+    "specs": null,
+    "metadata": {
+     "selected": {
+      "plan_name": "tune_ar",
+      "time": 1797525968.1697,
+      "scan_id": 4300,
+      "uid": "6dc6aab5-9fff-424a-91c0-8cd646320951",
+      "motors": [
+       "a_stage_r"
+      ],
+      "detectors": [
+       "UPD",
+       "fx4",
+       "fx42"
+      ],
+      "hints": {
+       "dimensions": [
+        [
+         [
+          "a_stage_r"
+         ],
+         "primary"
+        ]
+       ]
+      },
+      "num_points": 31,
+      "exit_status": "success"
+     }
+    },
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "c92041b0-aeaf-4c6e-9a4a-b0ff2331db58",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB"
+    ],
+    "structure_family": "container",
+    "specs": null,
+    "metadata": {
+     "selected": {
+      "plan_name": "tune_a2rp",
+      "time": 1797525747.1274378,
+      "scan_id": 4297,
+      "uid": "c92041b0-aeaf-4c6e-9a4a-b0ff2331db58",
+      "motors": [
+       "a_stage_r2p"
+      ],
+      "detectors": [
+       "UPD",
+       "fx4",
+       "fx42"
+      ],
+      "hints": {
+       "dimensions": [
+        [
+         [
+          "a_stage_r2p"
+         ],
+         "primary"
+        ]
+       ]
+      },
+      "num_points": 31,
+      "exit_status": "success"
+     }
+    },
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "7f70c54c-38c3-4262-8128-252d040b0599",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB"
+    ],
+    "structure_family": "container",
+    "specs": null,
+    "metadata": {
+     "selected": {
+      "plan_name": "tune_ar",
+      "time": 1797525737.992606,
+      "scan_id": 4296,
+      "uid": "7f70c54c-38c3-4262-8128-252d040b0599",
+      "motors": [
+       "a_stage_r"
+      ],
+      "detectors": [
+       "UPD",
+       "fx4",
+       "fx42"
+      ],
+      "hints": {
+       "dimensions": [
+        [
+         [
+          "a_stage_r"
+         ],
+         "primary"
+        ]
+       ]
+      },
+      "num_points": 31,
+      "exit_status": "success"
+     }
+    },
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "0483d0b5-9dfc-406d-9b81-0d4634b0e007",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB"
+    ],
+    "structure_family": "container",
+    "specs": null,
+    "metadata": {
+     "selected": {
+      "plan_name": "tune_a2rp",
+      "time": 1797525519.5406494,
+      "scan_id": 4293,
+      "uid": "0483d0b5-9dfc-406d-9b81-0d4634b0e007",
+      "motors": [
+       "a_stage_r2p"
+      ],
+      "detectors": [
+       "UPD",
+       "fx4",
+       "fx42"
+      ],
+      "hints": {
+       "dimensions": [
+        [
+         [
+          "a_stage_r2p"
+         ],
+         "primary"
+        ]
+       ]
+      },
+      "num_points": 31,
+      "exit_status": "success"
+     }
+    },
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "cf45a780-909a-4094-a3e7-f432e61f90bb",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB"
+    ],
+    "structure_family": "container",
+    "specs": null,
+    "metadata": {
+     "selected": {
+      "plan_name": "tune_ar",
+      "time": 1797525510.5815399,
+      "scan_id": 4292,
+      "uid": "cf45a780-909a-4094-a3e7-f432e61f90bb",
+      "motors": [
+       "a_stage_r"
+      ],
+      "detectors": [
+       "UPD",
+       "fx4",
+       "fx42"
+      ],
+      "hints": {
+       "dimensions": [
+        [
+         [
+          "a_stage_r"
+         ],
+         "primary"
+        ]
+       ]
+      },
+      "num_points": 31,
+      "exit_status": "success"
+     }
+    },
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "e91f383b-e4eb-424a-89be-a761b73d9f38",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB"
+    ],
+    "structure_family": "container",
+    "specs": null,
+    "metadata": {
+     "selected": {
+      "plan_name": "tune_a2rp",
+      "time": 1797525292.2157788,
+      "scan_id": 4289,
+      "uid": "e91f383b-e4eb-424a-89be-a761b73d9f38",
+      "motors": [
+       "a_stage_r2p"
+      ],
+      "detectors": [
+       "UPD",
+       "fx4",
+       "fx42"
+      ],
+      "hints": {
+       "dimensions": [
+        [
+         [
+          "a_stage_r2p"
+         ],
+         "primary"
+        ]
+       ]
+      },
+      "num_points": 31,
+      "exit_status": "success"
+     }
+    },
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "a0e8ca93-84be-4bf5-9f56-4e8027636cea",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB"
+    ],
+    "structure_family": "container",
+    "specs": null,
+    "metadata": {
+     "selected": {
+      "plan_name": "tune_ar",
+      "time": 1797525283.1117713,
+      "scan_id": 4288,
+      "uid": "a0e8ca93-84be-4bf5-9f56-4e8027636cea",
+      "motors": [
+       "a_stage_r"
+      ],
+      "detectors": [
+       "UPD",
+       "fx4",
+       "fx42"
+      ],
+      "hints": {
+       "dimensions": [
+        [
+         [
+          "a_stage_r"
+         ],
+         "primary"
+        ]
+       ]
+      },
+      "num_points": 31,
+      "exit_status": "success"
+     }
+    },
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "7d663917-b0f3-4bf5-8504-77dbbc3db6f3",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB"
+    ],
+    "structure_family": "container",
+    "specs": null,
+    "metadata": {
+     "selected": {
+      "plan_name": "tune_a2rp",
+      "time": 1797525065.0048218,
+      "scan_id": 4285,
+      "uid": "7d663917-b0f3-4bf5-8504-77dbbc3db6f3",
+      "motors": [
+       "a_stage_r2p"
+      ],
+      "detectors": [
+       "UPD",
+       "fx4",
+       "fx42"
+      ],
+      "hints": {
+       "dimensions": [
+        [
+         [
+          "a_stage_r2p"
+         ],
+         "primary"
+        ]
+       ]
+      },
+      "num_points": 31,
+      "exit_status": "success"
+     }
+    },
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "f81f85b9-84bb-4751-ad95-d929c57c7446",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB"
+    ],
+    "structure_family": "container",
+    "specs": null,
+    "metadata": {
+     "selected": {
+      "plan_name": "tune_ar",
+      "time": 1797525055.9053488,
+      "scan_id": 4284,
+      "uid": "f81f85b9-84bb-4751-ad95-d929c57c7446",
+      "motors": [
+       "a_stage_r"
+      ],
+      "detectors": [
+       "UPD",
+       "fx4",
+       "fx42"
+      ],
+      "hints": {
+       "dimensions": [
+        [
+         [
+          "a_stage_r"
+         ],
+         "primary"
+        ]
+       ]
+      },
+      "num_points": 31,
+      "exit_status": "success"
+     }
+    },
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "2684200c-a659-4f30-804a-0b4940860a5c",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB"
+    ],
+    "structure_family": "container",
+    "specs": null,
+    "metadata": {
+     "selected": {
+      "plan_name": "tune_a2rp",
+      "time": 1797524837.2340589,
+      "scan_id": 4281,
+      "uid": "2684200c-a659-4f30-804a-0b4940860a5c",
+      "motors": [
+       "a_stage_r2p"
+      ],
+      "detectors": [
+       "UPD",
+       "fx4",
+       "fx42"
+      ],
+      "hints": {
+       "dimensions": [
+        [
+         [
+          "a_stage_r2p"
+         ],
+         "primary"
+        ]
+       ]
+      },
+      "num_points": 31,
+      "exit_status": "success"
+     }
+    },
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "13bd78d3-671f-49ce-a4e8-fe57f9a7e40c",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB"
+    ],
+    "structure_family": "container",
+    "specs": null,
+    "metadata": {
+     "selected": {
+      "plan_name": "tune_ar",
+      "time": 1797524828.2118466,
+      "scan_id": 4280,
+      "uid": "13bd78d3-671f-49ce-a4e8-fe57f9a7e40c",
+      "motors": [
+       "a_stage_r"
+      ],
+      "detectors": [
+       "UPD",
+       "fx4",
+       "fx42"
+      ],
+      "hints": {
+       "dimensions": [
+        [
+         [
+          "a_stage_r"
+         ],
+         "primary"
+        ]
+       ]
+      },
+      "num_points": 31,
+      "exit_status": "success"
+     }
+    },
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "9f0617b2-b4a1-479a-8c53-db0b1350aeab",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB"
+    ],
+    "structure_family": "container",
+    "specs": null,
+    "metadata": {
+     "selected": {
+      "plan_name": "tune_a2rp",
+      "time": 1797524668.4459927,
+      "scan_id": 4277,
+      "uid": "9f0617b2-b4a1-479a-8c53-db0b1350aeab",
+      "motors": [
+       "a_stage_r2p"
+      ],
+      "detectors": [
+       "UPD",
+       "fx4",
+       "fx42"
+      ],
+      "hints": {
+       "dimensions": [
+        [
+         [
+          "a_stage_r2p"
+         ],
+         "primary"
+        ]
+       ]
+      },
+      "num_points": 31,
+      "exit_status": "success"
+     }
+    },
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "3d9c6fab-a30d-4e67-b382-96bdeec43de4",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB"
+    ],
+    "structure_family": "container",
+    "specs": null,
+    "metadata": {
+     "selected": {
+      "plan_name": "tune_ar",
+      "time": 1797524659.2927427,
+      "scan_id": 4276,
+      "uid": "3d9c6fab-a30d-4e67-b382-96bdeec43de4",
+      "motors": [
+       "a_stage_r"
+      ],
+      "detectors": [
+       "UPD",
+       "fx4",
+       "fx42"
+      ],
+      "hints": {
+       "dimensions": [
+        [
+         [
+          "a_stage_r"
+         ],
+         "primary"
+        ]
+       ]
+      },
+      "num_points": 31,
+      "exit_status": "success"
+     }
+    },
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "616029ad-0523-41a9-8b96-b0f12e3fa2ab",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB"
+    ],
+    "structure_family": "container",
+    "specs": null,
+    "metadata": {
+     "selected": {
+      "plan_name": "tune_a2rp",
+      "time": 1797522949.4284732,
+      "scan_id": 4272,
+      "uid": "616029ad-0523-41a9-8b96-b0f12e3fa2ab",
+      "motors": [
+       "a_stage_r2p"
+      ],
+      "detectors": [
+       "UPD",
+       "fx4",
+       "fx42"
+      ],
+      "hints": {
+       "dimensions": [
+        [
+         [
+          "a_stage_r2p"
+         ],
+         "primary"
+        ]
+       ]
+      },
+      "num_points": 31,
+      "exit_status": "success"
+     }
+    },
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  },
+  {
+   "id": "9198cef1-4e1e-441a-a55b-79978a031e42",
+   "attributes": {
+    "ancestors": [
+     "usaxs_MongoDB"
+    ],
+    "structure_family": "container",
+    "specs": null,
+    "metadata": {
+     "selected": {
+      "plan_name": "tune_ar",
+      "time": 1797522940.2217758,
+      "scan_id": 4271,
+      "uid": "9198cef1-4e1e-441a-a55b-79978a031e42",
+      "motors": [
+       "a_stage_r"
+      ],
+      "detectors": [
+       "UPD",
+       "fx4",
+       "fx42"
+      ],
+      "hints": {
+       "dimensions": [
+        [
+         [
+          "a_stage_r"
+         ],
+         "primary"
+        ]
+       ]
+      },
+      "num_points": 31,
+      "exit_status": "success"
+     }
+    },
+    "structure": null,
+    "access_blob": null,
+    "sorting": null,
+    "data_sources": null
+   },
+   "links": null,
+   "meta": null
+  }
+ ],
+ "error": null,
+ "links": {
+  "self": "http://usaxscontrol.xray.aps.anl.gov:8000/api/v1/search/usaxs_MongoDB?page[offset]=0&page[limit]=20",
+  "first": "http://usaxscontrol.xray.aps.anl.gov:8000/api/v1/search/usaxs_MongoDB?page[offset]=0&page[limit]=20",
+  "last": "http://usaxscontrol.xray.aps.anl.gov:8000/api/v1/search/usaxs_MongoDB?page[offset]=46300&page[limit]=20",
+  "next": "http://usaxscontrol.xray.aps.anl.gov:8000/api/v1/search/usaxs_MongoDB?page[offset]=20&page[limit]=20",
+  "prev": null
+ },
+ "meta": {
+  "count": 46310
+ }
+}

@@ -25,9 +25,10 @@ def main():
     import sys
 
     from .. import raised_buttons
-    from .._qt import QApplication
+    from .._qt import QApplication, prepare_platform_env
     from ..icon import set_app_icon
 
+    prepare_platform_env()        # quiet Linux wayland / session warnings
     app = QApplication.instance() or QApplication(sys.argv)
     raised_buttons.install(app)   # shared raised-button look (vendored from pyIrena)
     set_app_icon(app)             # Dock / taskbar / title-bar icon

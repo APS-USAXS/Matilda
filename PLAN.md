@@ -1,5 +1,7 @@
 # Matilda — Code Review Findings & Improvement Plan
 
+> Active design work: **scan viewer** (staff tool for Tiled tune/find scans, later line and energy scans, + revised daemon tune plots) — see [PLAN-scan-viewer.md](PLAN-scan-viewer.md).
+
 Date: 2026-07-08. Review scope: all core modules (`matilda/*.py`), GUI worker + technique detector, `pyproject.toml`, tests. Large GUI files (`sample_plate_setup.py`, `parameter_tabs.py`, `graph_panel.py`, `main_window.py`) received only a light pass and deserve a dedicated follow-up review.
 
 Items marked ⚗️ affect scientific results and should be verified against Igor/known-good data before fixing.

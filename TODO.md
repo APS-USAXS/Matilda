@@ -70,6 +70,9 @@ pieces live in `PLAN.md` / `plans/`. Igor-side FX4 work is tracked separately.
    top of `processUSAXSFolder` (which now detects fly vs step scans).
 6. Per-experiment summary report: curves, transmissions, thicknesses, blanks
    and flags per sample folder.
+7. `matilda-mcp` server so AI agents can re-reduce data (other blank,
+   thickness, Qmin, desmearing) in the same style as pyirena-mcp /
+   bernardyn-mcp. Plan and open decisions: `plans/mcp_server.md`.
 
 ## Conventions to remember (not tasks)
 

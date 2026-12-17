@@ -28,6 +28,7 @@ Core module: standard library only, safe on the headless daemon path.
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import os
@@ -36,6 +37,27 @@ import sys
 
 CONFIG_ENV_VAR = "MATILDA_CONFIG"
 DEFAULT_CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".matilda", "config.json")
+
+def _plan(plan_name, kind, group, x_field, y_field, shape, result_field=None):
+    return {"plan_name": plan_name, "kind": kind, "group": group, "x_field": x_field,
+            "y_field": y_field, "shape": shape, "result_field": result_field}
+
+
+# 1-D Bluesky scans known to the scan viewer (scan_data.ScanPlan).  Fields as
+# recorded in Tiled (PLAN-scan-viewer.md §2, verified 2026-12-17).
+# result_field: baseline field where the tune stores the position it moved to
+# (written after the run, so it shows up in the NEXT run's baseline); a2rp
+# stores none.  find_* scans share their tune's fields and plot group.
+_DEFAULT_SCAN_PLANS: list = [
+    _plan("tune_mr", "tune", "mr", "m_stage_r", "I0", "peak", "terms_USAXS_center_MR"),
+    _plan("find_mr", "find", "mr", "m_stage_r", "I0", "peak", "terms_USAXS_center_MR"),
+    _plan("tune_ar", "tune", "ar", "a_stage_r", "UPD", "peak", "terms_USAXS_center_AR"),
+    _plan("find_ar", "find", "ar", "a_stage_r", "UPD", "peak", "terms_USAXS_center_AR"),
+    _plan("tune_a2rp", "tune", "a2rp", "a_stage_r2p", "UPD", "peak"),
+    _plan("find_a2rp", "find", "a2rp", "a_stage_r2p", "UPD", "peak"),
+    _plan("tune_dx", "tune", "dx", "d_stage_x", "UPD", "tophat", "terms_USAXS_DX0"),
+    _plan("tune_dy", "tune", "dy", "d_stage_y", "UPD", "tophat", "terms_SAXS_dy_in"),
+]
 
 # Built-in defaults: the values used at APS 12-ID-E.  Keep them identical to
 # what the daemon used before the config file existed.
@@ -53,6 +75,18 @@ DEFAULTS: dict = {
     "days_to_look_back_tunes": 1,
     "images_in_graphs": 10,
     "tunes_to_show": 5,
+    # --- Tiled client (tiled_client.py) and scan viewer (scan_data.py) ---
+    "tiled_url": "",
+    "tiled_auth": "none",
+    "tiled_min_interval_s": 0.05,
+    "scan_plans": _DEFAULT_SCAN_PLANS,
+    "scan_viewer_max_curves": 50,
+    "scan_viewer_max_runs": 1000,
+    "energy_tolerance_keV": 0.005,
+    # Tune good/bad verdict (scan_analysis.verdict_for); aievaluator's values.
+    "tune_verdict_snr_min": 5.0,
+    "tune_verdict_fwhm_max_fraction": 0.5,
+    "tune_verdict_edge_fraction": 0.05,
 }
 
 # Written into the file next to the values (JSON has no comments).
@@ -72,10 +106,31 @@ HELP: dict = {
     "days_to_look_back_tunes": "How many days back the daemon searches for tune scans.",
     "images_in_graphs": "Number of most recent scans shown in each web plot.",
     "tunes_to_show": "Number of tune curves per tune plot (keep <= 10).",
+    "tiled_url": "Full Tiled base URL, e.g. 'https://tiled.example.org'. Empty = built from "
+                 "tiled_server and tiled_port (http).",
+    "tiled_auth": "Tiled authentication: 'none' (current), later 'api_key', 'password', 'oidc'.",
+    "tiled_min_interval_s": "Minimum time between two Tiled requests from one client, seconds "
+                            "(throttle that protects the beamline server).",
+    "scan_plans": "1-D scans the scan viewer knows: plan_name, kind (tune/find/line/energy), "
+                  "group (plot tab), x_field, y_field (null = from run metadata), shape "
+                  "(peak/tophat/none), result_field (baseline field with the stored result).",
+    "scan_viewer_max_curves": "Most curves overlaid per plot; older runs are thinned (decimated).",
+    "scan_viewer_max_runs": "Most runs listed per scan viewer refresh.",
+    "energy_tolerance_keV": "Runs whose X-ray energies differ by more than this are flagged "
+                            "(0.005 keV = 5 eV).",
+    "tune_verdict_snr_min": "Tune verdict: a scan is 'bad' if its peak height above the "
+                            "edge median, divided by the edge spread, is below this.",
+    "tune_verdict_fwhm_max_fraction": "Tune verdict: 'bad' if the FWHM exceeds this "
+                                      "fraction of the scan range.",
+    "tune_verdict_edge_fraction": "Tune verdict: 'bad' if the maximum lies within this "
+                                  "fraction of the scan range from either end.",
 }
 
 # Keys whose value may also be null.
 _NULLABLE = {"image_path"}
+
+# Keys restricted to a set of values.
+_CHOICES = {"tiled_auth": {"none", "api_key", "password", "oidc"}}
 
 _ABOUT = ("Matilda site configuration. Edit the values; '_about' and '_help' are "
           "ignored. Delete the file to get the defaults back. See docs/configuration.md.")
@@ -93,6 +148,8 @@ def _valid(key, value) -> bool:
     if value is None:
         return key in _NULLABLE
     default = DEFAULTS[key]
+    if key in _CHOICES:
+        return value in _CHOICES[key]
     if isinstance(default, bool):
         return isinstance(value, bool)
     if isinstance(default, int):
@@ -109,7 +166,7 @@ def load_config(path: str | None = None) -> dict:
     (or, for an unreadable file, all keys) keep their defaults.
     """
     path = path or config_path()
-    cfg = dict(DEFAULTS)
+    cfg = copy.deepcopy(DEFAULTS)      # scan_plans is mutable; never share it
     if not os.path.isfile(path):
         return cfg
     try:
@@ -180,6 +237,19 @@ def resolve_tiled_server(cfg: dict) -> str:
     if socket.gethostname() in _BEAMLINE_HOSTS:
         return "localhost"
     return _BEAMLINE_TILED_HOST
+
+
+def resolve_tiled_base_url(cfg: dict) -> str:
+    """Tiled base URL (scheme, host, port; no ``/api/v1``).
+
+    ``tiled_url`` when set (allows https later), otherwise
+    ``http://<resolve_tiled_server(cfg)>:<tiled_port>`` as the daemon has
+    always used.
+    """
+    url = (cfg.get("tiled_url") or "").strip()
+    if url:
+        return url.rstrip("/")
+    return f"http://{resolve_tiled_server(cfg)}:{cfg.get('tiled_port', DEFAULTS['tiled_port'])}"
 
 
 # Loaded once at import (read-only); the daemon modules take their constants

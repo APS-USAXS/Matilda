@@ -1028,7 +1028,6 @@ def _calculatePD_FlyScaler(data_dict):
     Channel = data_dict["RawData"]["Channel"]
     metadata_dict = data_dict["RawData"]["metadata"]
     UPD_array = data_dict["RawData"]["UPD_array"]
-    TimePerPoint = data_dict["RawData"]["TimePerPoint"]
     Monitor = data_dict["RawData"]["Monitor"]
 
     

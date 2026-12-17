@@ -1,0 +1,572 @@
+{
+ "recorded": "2026-12-17T11:23:11-06:00",
+ "catalog": "usaxs_MongoDB",
+ "select_metadata": "{plan_name:start.plan_name,time:start.time,scan_id:start.scan_id,uid:start.uid,motors:start.motors,detectors:start.detectors,hints:start.hints,num_points:start.num_points,exit_status:stop.exit_status}",
+ "plans": {
+  "tune_ar": {
+   "x": "a_stage_r",
+   "y": "UPD",
+   "baseline": [
+    "monochromator_dcm_energy",
+    "terms_USAXS_center_AR"
+   ]
+  },
+  "tune_mr": {
+   "x": "m_stage_r",
+   "y": "I0",
+   "baseline": [
+    "monochromator_dcm_energy",
+    "terms_USAXS_center_MR"
+   ]
+  },
+  "tune_a2rp": {
+   "x": "a_stage_r2p",
+   "y": "UPD",
+   "baseline": [
+    "monochromator_dcm_energy"
+   ]
+  },
+  "tune_dx": {
+   "x": "d_stage_x",
+   "y": "UPD",
+   "baseline": [
+    "monochromator_dcm_energy",
+    "terms_USAXS_DX0"
+   ]
+  },
+  "tune_dy": {
+   "x": "d_stage_y",
+   "y": "UPD",
+   "baseline": [
+    "monochromator_dcm_energy",
+    "terms_SAXS_dy_in"
+   ]
+  },
+  "find_ar": {
+   "x": "a_stage_r",
+   "y": "UPD",
+   "baseline": [
+    "monochromator_dcm_energy",
+    "terms_USAXS_center_AR"
+   ]
+  },
+  "find_mr": {
+   "x": "m_stage_r",
+   "y": "I0",
+   "baseline": [
+    "monochromator_dcm_energy",
+    "terms_USAXS_center_MR"
+   ]
+  },
+  "find_a2rp": {
+   "x": "a_stage_r2p",
+   "y": "UPD",
+   "baseline": [
+    "monochromator_dcm_energy"
+   ]
+  }
+ },
+ "files": {
+  "server_info.json": "GET /api/v1/ without formats/aliases",
+  "search_tunes.json": "filter[in] plan_name over all tune/find plans, limit 20, select_metadata",
+  "primary_tune_ar_4330.json": "primary, fields a_stage_r, UPD",
+  "baseline_tune_ar_4330.json": "baseline, fields monochromator_dcm_energy, terms_USAXS_center_AR",
+  "primary_tune_ar_4325.json": "primary, fields a_stage_r, UPD",
+  "baseline_tune_ar_4325.json": "baseline, fields monochromator_dcm_energy, terms_USAXS_center_AR",
+  "primary_tune_ar_4300.json": "primary, fields a_stage_r, UPD",
+  "baseline_tune_ar_4300.json": "baseline, fields monochromator_dcm_energy, terms_USAXS_center_AR",
+  "primary_tune_mr_2073.json": "primary, fields m_stage_r, I0",
+  "baseline_tune_mr_2073.json": "baseline, fields monochromator_dcm_energy, terms_USAXS_center_MR",
+  "primary_tune_mr_2070.json": "primary, fields m_stage_r, I0",
+  "baseline_tune_mr_2070.json": "baseline, fields monochromator_dcm_energy, terms_USAXS_center_MR",
+  "primary_tune_mr_2067.json": "primary, fields m_stage_r, I0",
+  "baseline_tune_mr_2067.json": "baseline, fields monochromator_dcm_energy, terms_USAXS_center_MR",
+  "primary_tune_a2rp_4331.json": "primary, fields a_stage_r2p, UPD",
+  "baseline_tune_a2rp_4331.json": "baseline, fields monochromator_dcm_energy",
+  "primary_tune_dx_35.json": "primary, fields d_stage_x, UPD",
+  "baseline_tune_dx_35.json": "baseline, fields monochromator_dcm_energy, terms_USAXS_DX0",
+  "primary_tune_dy_36.json": "primary, fields d_stage_y, UPD",
+  "baseline_tune_dy_36.json": "baseline, fields monochromator_dcm_energy, terms_SAXS_dy_in",
+  "primary_find_ar_760.json": "primary, fields a_stage_r, UPD",
+  "baseline_find_ar_760.json": "baseline, fields monochromator_dcm_energy, terms_USAXS_center_AR",
+  "primary_find_mr_758.json": "primary, fields m_stage_r, I0",
+  "baseline_find_mr_758.json": "baseline, fields monochromator_dcm_energy, terms_USAXS_center_MR",
+  "primary_find_a2rp_762.json": "primary, fields a_stage_r2p, UPD",
+  "baseline_find_a2rp_762.json": "baseline, fields monochromator_dcm_energy",
+  "primary_tune_ar_1558.json": "primary, fields a_stage_r, UPD",
+  "baseline_tune_ar_1558.json": "baseline, fields monochromator_dcm_energy, terms_USAXS_center_AR",
+  "error_no_such_field.json": "primary request with one missing field (expect HTTP 400)",
+  "primary_keys_tune_ar_4330.json": "column listing: search on the primary/data node, fields= omit_links=true"
+ },
+ "runs": [
+  {
+   "uid": "a55bc65d-2b1a-4880-9142-c8362c053209",
+   "plan_name": "tune_ar",
+   "scan_id": 4330,
+   "time": 1797527727.5240965,
+   "exit_status": "success",
+   "role": "consecutive",
+   "metadata": {
+    "plan_name": "tune_ar",
+    "time": 1797527727.5240965,
+    "scan_id": 4330,
+    "uid": "a55bc65d-2b1a-4880-9142-c8362c053209",
+    "motors": [
+     "a_stage_r"
+    ],
+    "detectors": [
+     "UPD",
+     "fx4",
+     "fx42"
+    ],
+    "hints": {
+     "dimensions": [
+      [
+       [
+        "a_stage_r"
+       ],
+       "primary"
+      ]
+     ]
+    },
+    "num_points": 31,
+    "exit_status": "success"
+   },
+   "primary": "primary_tune_ar_4330.json",
+   "baseline": "baseline_tune_ar_4330.json"
+  },
+  {
+   "uid": "b0253001-009f-43a7-b9ce-63bc2c3dd971",
+   "plan_name": "tune_ar",
+   "scan_id": 4325,
+   "time": 1797526892.4277394,
+   "exit_status": "success",
+   "role": "consecutive",
+   "metadata": {
+    "plan_name": "tune_ar",
+    "time": 1797526892.4277394,
+    "scan_id": 4325,
+    "uid": "b0253001-009f-43a7-b9ce-63bc2c3dd971",
+    "motors": [
+     "a_stage_r"
+    ],
+    "detectors": [
+     "UPD",
+     "fx4",
+     "fx42"
+    ],
+    "hints": {
+     "dimensions": [
+      [
+       [
+        "a_stage_r"
+       ],
+       "primary"
+      ]
+     ]
+    },
+    "num_points": 31,
+    "exit_status": "success"
+   },
+   "primary": "primary_tune_ar_4325.json",
+   "baseline": "baseline_tune_ar_4325.json"
+  },
+  {
+   "uid": "6dc6aab5-9fff-424a-91c0-8cd646320951",
+   "plan_name": "tune_ar",
+   "scan_id": 4300,
+   "time": 1797525968.1697,
+   "exit_status": "success",
+   "role": "consecutive",
+   "metadata": {
+    "plan_name": "tune_ar",
+    "time": 1797525968.1697,
+    "scan_id": 4300,
+    "uid": "6dc6aab5-9fff-424a-91c0-8cd646320951",
+    "motors": [
+     "a_stage_r"
+    ],
+    "detectors": [
+     "UPD",
+     "fx4",
+     "fx42"
+    ],
+    "hints": {
+     "dimensions": [
+      [
+       [
+        "a_stage_r"
+       ],
+       "primary"
+      ]
+     ]
+    },
+    "num_points": 31,
+    "exit_status": "success"
+   },
+   "primary": "primary_tune_ar_4300.json",
+   "baseline": "baseline_tune_ar_4300.json"
+  },
+  {
+   "uid": "682ebddd-9a41-4528-8d8a-b3225d112918",
+   "plan_name": "tune_mr",
+   "scan_id": 2073,
+   "time": 1797439321.0662413,
+   "exit_status": "success",
+   "role": "consecutive",
+   "metadata": {
+    "plan_name": "tune_mr",
+    "time": 1797439321.0662413,
+    "scan_id": 2073,
+    "uid": "682ebddd-9a41-4528-8d8a-b3225d112918",
+    "motors": [
+     "m_stage_r"
+    ],
+    "detectors": [
+     "I0",
+     "fx4",
+     "fx42"
+    ],
+    "hints": {
+     "dimensions": [
+      [
+       [
+        "m_stage_r"
+       ],
+       "primary"
+      ]
+     ]
+    },
+    "num_points": 31,
+    "exit_status": "success"
+   },
+   "primary": "primary_tune_mr_2073.json",
+   "baseline": "baseline_tune_mr_2073.json"
+  },
+  {
+   "uid": "b13fffb6-ab79-4990-9887-721b2d897d45",
+   "plan_name": "tune_mr",
+   "scan_id": 2070,
+   "time": 1797439289.961,
+   "exit_status": "success",
+   "role": "consecutive",
+   "metadata": {
+    "plan_name": "tune_mr",
+    "time": 1797439289.961,
+    "scan_id": 2070,
+    "uid": "b13fffb6-ab79-4990-9887-721b2d897d45",
+    "motors": [
+     "m_stage_r"
+    ],
+    "detectors": [
+     "I0",
+     "fx4",
+     "fx42"
+    ],
+    "hints": {
+     "dimensions": [
+      [
+       [
+        "m_stage_r"
+       ],
+       "primary"
+      ]
+     ]
+    },
+    "num_points": 31,
+    "exit_status": "success"
+   },
+   "primary": "primary_tune_mr_2070.json",
+   "baseline": "baseline_tune_mr_2070.json"
+  },
+  {
+   "uid": "8e5ee3b5-ac2d-4253-b9b2-19eec743b030",
+   "plan_name": "tune_mr",
+   "scan_id": 2067,
+   "time": 1797439244.522079,
+   "exit_status": "success",
+   "role": "consecutive",
+   "metadata": {
+    "plan_name": "tune_mr",
+    "time": 1797439244.522079,
+    "scan_id": 2067,
+    "uid": "8e5ee3b5-ac2d-4253-b9b2-19eec743b030",
+    "motors": [
+     "m_stage_r"
+    ],
+    "detectors": [
+     "I0",
+     "fx4",
+     "fx42"
+    ],
+    "hints": {
+     "dimensions": [
+      [
+       [
+        "m_stage_r"
+       ],
+       "primary"
+      ]
+     ]
+    },
+    "num_points": 31,
+    "exit_status": "success"
+   },
+   "primary": "primary_tune_mr_2067.json",
+   "baseline": "baseline_tune_mr_2067.json"
+  },
+  {
+   "uid": "2eee8155-acea-4df1-b455-0b1e92a6a34d",
+   "plan_name": "tune_a2rp",
+   "scan_id": 4331,
+   "time": 1797527736.4677408,
+   "exit_status": "success",
+   "role": "single",
+   "metadata": {
+    "plan_name": "tune_a2rp",
+    "time": 1797527736.4677408,
+    "scan_id": 4331,
+    "uid": "2eee8155-acea-4df1-b455-0b1e92a6a34d",
+    "motors": [
+     "a_stage_r2p"
+    ],
+    "detectors": [
+     "UPD",
+     "fx4",
+     "fx42"
+    ],
+    "hints": {
+     "dimensions": [
+      [
+       [
+        "a_stage_r2p"
+       ],
+       "primary"
+      ]
+     ]
+    },
+    "num_points": 31,
+    "exit_status": "success"
+   },
+   "primary": "primary_tune_a2rp_4331.json",
+   "baseline": "baseline_tune_a2rp_4331.json"
+  },
+  {
+   "uid": "c7dbdca5-e3bb-4f3b-8eca-dab973a04c0a",
+   "plan_name": "tune_dx",
+   "scan_id": 35,
+   "time": 1797346726.5181556,
+   "exit_status": "success",
+   "role": "single",
+   "metadata": {
+    "plan_name": "tune_dx",
+    "time": 1797346726.5181556,
+    "scan_id": 35,
+    "uid": "c7dbdca5-e3bb-4f3b-8eca-dab973a04c0a",
+    "motors": [
+     "d_stage_x"
+    ],
+    "detectors": [
+     "UPD",
+     "fx4",
+     "fx42"
+    ],
+    "hints": {
+     "dimensions": [
+      [
+       [
+        "d_stage_x"
+       ],
+       "primary"
+      ]
+     ]
+    },
+    "num_points": 31,
+    "exit_status": "success"
+   },
+   "primary": "primary_tune_dx_35.json",
+   "baseline": "baseline_tune_dx_35.json"
+  },
+  {
+   "uid": "c65f6af5-43c5-4103-802e-886ae2b5eb86",
+   "plan_name": "tune_dy",
+   "scan_id": 36,
+   "time": 1797346739.5757387,
+   "exit_status": "success",
+   "role": "single",
+   "metadata": {
+    "plan_name": "tune_dy",
+    "time": 1797346739.5757387,
+    "scan_id": 36,
+    "uid": "c65f6af5-43c5-4103-802e-886ae2b5eb86",
+    "motors": [
+     "d_stage_y"
+    ],
+    "detectors": [
+     "UPD",
+     "fx4",
+     "fx42"
+    ],
+    "hints": {
+     "dimensions": [
+      [
+       [
+        "d_stage_y"
+       ],
+       "primary"
+      ]
+     ]
+    },
+    "num_points": 31,
+    "exit_status": "success"
+   },
+   "primary": "primary_tune_dy_36.json",
+   "baseline": "baseline_tune_dy_36.json"
+  },
+  {
+   "uid": "8d789c0c-80c4-4308-985f-ed72e4a13a73",
+   "plan_name": "find_ar",
+   "scan_id": 760,
+   "time": 1797385735.1438408,
+   "exit_status": "success",
+   "role": "single",
+   "metadata": {
+    "plan_name": "find_ar",
+    "time": 1797385735.1438408,
+    "scan_id": 760,
+    "uid": "8d789c0c-80c4-4308-985f-ed72e4a13a73",
+    "motors": [
+     "a_stage_r"
+    ],
+    "detectors": [
+     "UPD",
+     "fx4",
+     "fx42"
+    ],
+    "hints": {
+     "dimensions": [
+      [
+       [
+        "a_stage_r"
+       ],
+       "primary"
+      ]
+     ]
+    },
+    "num_points": 31,
+    "exit_status": "success"
+   },
+   "primary": "primary_find_ar_760.json",
+   "baseline": "baseline_find_ar_760.json"
+  },
+  {
+   "uid": "362b3333-c881-4d85-a49a-092e8919fd74",
+   "plan_name": "find_mr",
+   "scan_id": 758,
+   "time": 1797385697.9435108,
+   "exit_status": "success",
+   "role": "single",
+   "metadata": {
+    "plan_name": "find_mr",
+    "time": 1797385697.9435108,
+    "scan_id": 758,
+    "uid": "362b3333-c881-4d85-a49a-092e8919fd74",
+    "motors": [
+     "m_stage_r"
+    ],
+    "detectors": [
+     "I0",
+     "fx4",
+     "fx42"
+    ],
+    "hints": {
+     "dimensions": [
+      [
+       [
+        "m_stage_r"
+       ],
+       "primary"
+      ]
+     ]
+    },
+    "num_points": 31,
+    "exit_status": "success"
+   },
+   "primary": "primary_find_mr_758.json",
+   "baseline": "baseline_find_mr_758.json"
+  },
+  {
+   "uid": "cc1cd2d1-5287-478a-a2bd-1147fde0edea",
+   "plan_name": "find_a2rp",
+   "scan_id": 762,
+   "time": 1797385781.594949,
+   "exit_status": "success",
+   "role": "single",
+   "metadata": {
+    "plan_name": "find_a2rp",
+    "time": 1797385781.594949,
+    "scan_id": 762,
+    "uid": "cc1cd2d1-5287-478a-a2bd-1147fde0edea",
+    "motors": [
+     "a_stage_r2p"
+    ],
+    "detectors": [
+     "UPD",
+     "fx4",
+     "fx42"
+    ],
+    "hints": {
+     "dimensions": [
+      [
+       [
+        "a_stage_r2p"
+       ],
+       "primary"
+      ]
+     ]
+    },
+    "num_points": 31,
+    "exit_status": "success"
+   },
+   "primary": "primary_find_a2rp_762.json",
+   "baseline": "baseline_find_a2rp_762.json"
+  },
+  {
+   "uid": "ce2b9f35-3b4c-4a62-8a19-cc6bd376015c",
+   "plan_name": "tune_ar",
+   "scan_id": 1558,
+   "time": 1797173409.8425267,
+   "exit_status": "abort",
+   "role": "failed",
+   "metadata": {
+    "plan_name": "tune_ar",
+    "time": 1797173409.8425267,
+    "scan_id": 1558,
+    "uid": "ce2b9f35-3b4c-4a62-8a19-cc6bd376015c",
+    "motors": [
+     "a_stage_r"
+    ],
+    "detectors": [
+     "UPD",
+     "fx4",
+     "fx42"
+    ],
+    "hints": {
+     "dimensions": [
+      [
+       [
+        "a_stage_r"
+       ],
+       "primary"
+      ]
+     ]
+    },
+    "num_points": 31,
+    "exit_status": "abort"
+   },
+   "primary": "primary_tune_ar_1558.json",
+   "baseline": "baseline_tune_ar_1558.json"
+  }
+ ],
+ "library_version": "0.2.3"
+}

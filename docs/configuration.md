@@ -57,9 +57,41 @@ To go back to the defaults, delete the file. The next daemon start (or
 | `days_to_look_back_tunes` | `1` | How many days back to search for tune scans. |
 | `images_in_graphs` | `10` | How many of the most recent scans each web plot shows. |
 | `tunes_to_show` | `5` | Tune curves per tune plot. Keep this at 10 or fewer. |
+| `tiled_url` | `""` | Full Tiled base URL, e.g. `https://tiled.example.org`. Empty means it is built from `tiled_server` and `tiled_port` (http). Use it when the server moves to https. |
+| `tiled_auth` | `none` | Tiled authentication. Only `none` works today; `api_key`, `password` and `oidc` are reserved for when the server requires a login. |
+| `tiled_min_interval_s` | `0.05` | Minimum time between two Tiled requests from one client (scan viewer), in seconds. Protects the beamline server. |
+| `scan_plans` | tune and find scans | The 1-D scans the scan viewer knows. See [Scan plans](#scan-plans). |
+| `scan_viewer_max_curves` | `50` | Most curves overlaid in one scan viewer plot. Older runs are thinned to stay under it. |
+| `scan_viewer_max_runs` | `1000` | Most runs listed per scan viewer refresh. |
+| `energy_tolerance_keV` | `0.005` | Runs whose X-ray energies differ by more than this (5 eV) are flagged when compared. |
 
 The generated file also contains an `_about` note and a `_help` block that
 describes each key. Matilda ignores every key that starts with `_`.
+
+### Scan plans
+
+`scan_plans` is a list with one entry per Bluesky plan:
+
+```json
+{"plan_name": "tune_ar", "kind": "tune", "group": "ar",
+ "x_field": "a_stage_r", "y_field": "UPD", "shape": "peak",
+ "result_field": "terms_USAXS_center_AR"}
+```
+
+* `kind`: `tune`, `find`, `line` or `energy` (groups the checkboxes).
+* `group`: plans in one group share a plot (and an x axis), e.g. `tune_ar`
+  and `find_ar`.
+* `x_field`, `y_field`: column names in the run's primary stream. `null`
+  means "take it from the run metadata" (first motor, first detector that is
+  not a housekeeping channel).
+* `shape`: `peak`, `tophat` or `none`; chooses the analysis.
+* `result_field`: baseline field where the tune stores the position it moved
+  to, or `null`.
+
+The defaults cover `tune_mr`, `tune_ar`, `tune_a2rp`, `tune_dx`, `tune_dy`
+and `find_mr`, `find_ar`, `find_a2rp`. To add a scan, copy the whole list
+into your file and append an entry; a list in the file replaces the default
+list, it is not merged with it.
 
 ### Environment variables
 

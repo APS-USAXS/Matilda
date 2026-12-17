@@ -20,6 +20,7 @@ import logging
 from collections.abc import Callable, Sequence
 
 from matilda import scan_data as sd
+from matilda.scan_analysis import VerdictThresholds
 from matilda.tiled_client import (
     RunSummary,
     TiledAuthError,
@@ -59,11 +60,13 @@ class ScanJob(QThread):
         select: With a query, which found runs to download:
             callable(list[RunSummary]) -> list[uid].
         skip_uids: uids already cached in the GUI; not downloaded again.
+        thresholds: Verdict thresholds; every downloaded scan is analysed
+            (``Scan.analyse``) here, off the GUI thread.
 
     Signals:
         runs_found(list, bool): runs from the search (newest first), and
             whether the list was cut at max_runs.
-        scan_ready(object): one downloaded ``scan_data.Scan``.
+        scan_ready(object): one downloaded, analysed ``scan_data.Scan``.
         progress(int, int): downloads done, downloads planned.
         failed(str): the job stopped with this message.
         done(bool): finished; True if it ran to the end (not cancelled/failed).
@@ -78,7 +81,8 @@ class ScanJob(QThread):
     def __init__(self, client_factory: ClientFactory, registry: sd.ScanRegistry,
                  query: dict | None = None, runs: Sequence[RunSummary] = (),
                  select: Callable[[list[RunSummary]], list[str]] | None = None,
-                 skip_uids: frozenset[str] = frozenset(), parent=None):
+                 skip_uids: frozenset[str] = frozenset(),
+                 thresholds: VerdictThresholds | None = None, parent=None):
         super().__init__(parent)
         self._client_factory = client_factory
         self._registry = registry
@@ -86,6 +90,7 @@ class ScanJob(QThread):
         self._runs = list(runs)
         self._select = select
         self._skip = set(skip_uids)
+        self._thresholds = thresholds
         self._cancelled = False
 
     def cancel(self) -> None:
@@ -115,6 +120,7 @@ class ScanJob(QThread):
                     return
                 scan = sd.fetch_scan(client, run, self._registry.get(run.plan_name))
                 if scan is not None:
+                    scan.analyse(self._thresholds)
                     self.scan_ready.emit(scan)
                 self.progress.emit(i, n)
         except Exception as exc:      # report every failure; never kill the GUI

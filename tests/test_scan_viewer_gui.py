@@ -158,11 +158,78 @@ def test_session_round_trip(app, tmp_path):
     win.query._max_curves.setValue(7)
     win.query._plan_boxes["find_ar"].setChecked(False)
     win.plots.normalise.setChecked(True)
+    win.plots.shift.setChecked(True)
+    win.plots.trend.setCurrentText("FWHM")
     win.close()
     win2 = make_window(app, session_file=path)          # make_window re-checks all plans
     win2._restore_session()
     assert win2.query._hours.value() == 12
     assert win2.query.max_curves() == 7
     assert "find_ar" not in win2.query.selected_plans()
-    assert win2.plots.normalise.isChecked()
+    assert win2.plots.normalise.isChecked() and win2.plots.shift.isChecked()
+    assert win2.plots.trend.currentText() == "FWHM"
     win2.close()
+
+
+def test_old_session_file_still_restores(app, tmp_path):
+    path = tmp_path / "session.json"
+    path.write_text('{"normalise": true}')
+    win = make_window(app, session_file=str(path))
+    assert win.plots.normalise.isChecked() and not win.plots.shift.isChecked()
+    win.close()
+
+
+# --- Phase 3: peak analysis in the table, shift to center, trend ------------------
+
+def test_scans_arrive_analysed_and_table_shows_verdict(app):
+    win = make_window(app)
+    win.refresh()
+    wait_idle(app, win)
+    model = win.table.model
+    from matilda.gui.scan_viewer.run_table import COLUMNS
+    col = {name: i for i, name in enumerate(COLUMNS)}
+    rows = {model.run_at(r).uid: r for r in range(model.rowCount())}
+    for uid in model.checked_uids():
+        assert win.scan(uid).summary is not None
+    r4330, r4325 = rows[uid_of("tune_ar", 4330)], rows[uid_of("tune_ar", 4325)]
+    assert model.data(model.index(r4330, col["Verdict"])) == "bad"       # fwhm > 0.5 range
+    assert model.data(model.index(r4325, col["Verdict"])) == "good"
+    center = float(model.data(model.index(r4325, col["Center"])))
+    assert abs(center - win.scan(uid_of("tune_ar", 4325)).center) < 1e-6
+    tip = model.data(model.index(r4330, col["Verdict"]), mw.Qt.ItemDataRole.ToolTipRole)
+    assert "fwhm=" in tip
+    tip = model.data(model.index(r4325, col["Center"]), mw.Qt.ItemDataRole.ToolTipRole)
+    assert "lineup2 peak test passed" in tip
+    win.close()
+
+
+def test_shift_to_center_and_trend(app):
+    win = make_window(app)
+    win.refresh()
+    wait_idle(app, win)
+    ar = win.plots._plots["ar"]
+    win.plots.shift.setChecked(True)
+    for curve, scan in zip(ar.plot.listDataItems(), ar.scans, strict=True):
+        assert np.allclose(curve.xData, scan.x - scan.center)
+    assert "center" in ar.plot.getAxis("bottom").labelText
+    scatter = [i for i in ar.trend.listDataItems() if hasattr(i, "points")]
+    assert sum(len(s.points()) for s in scatter) == len(ar.scans)
+    win.plots.trend.setCurrentText("Off")
+    assert ar.trend_widget.isHidden()
+    win.close()
+
+
+def test_trend_breaks_at_energy_change():
+    from matilda.gui.scan_viewer.plot_panel import trend_points
+    from matilda.scan_analysis import ScanSummary
+    from matilda.tiled_client import RunSummary
+
+    def scan(t, energy, center):
+        s = sd.Scan(RunSummary(str(t), "tune_ar", 1, t, exit_status="success"), None,
+                    np.zeros(3), np.zeros(3), "x", "y", {sd.ENERGY_FIELD: energy})
+        s.summary = ScanSummary(center=center)
+        return s
+
+    scans = [scan(4.0, 17.0, 4), scan(3.0, 21.0, 3), scan(1.0, 21.0, 1), scan(2.0, 21.0, None)]
+    segments = trend_points(scans, "center", 0.005)
+    assert [[p[1] for p in seg] for seg in segments] == [[1, 3], [4]]

@@ -23,6 +23,7 @@ import webbrowser
 
 from matilda import scan_data as sd
 from matilda.config import SITE_CONFIG
+from matilda.scan_analysis import VerdictThresholds
 from matilda.tiled_client import TiledClient
 
 from .. import raised_buttons
@@ -66,6 +67,7 @@ class ScanViewerWindow(QMainWindow):
         super().__init__(parent)
         self._cfg = dict(SITE_CONFIG if cfg is None else cfg)
         self._registry = sd.load_registry(self._cfg)
+        self._thresholds = VerdictThresholds.from_config(self._cfg)
         self._client_factory = client_factory or (lambda: TiledClient.from_config(self._cfg))
         self._session_file = session_file
         self._cache = sd.ScanCache()
@@ -110,7 +112,7 @@ class ScanViewerWindow(QMainWindow):
         self.query = QueryPanel(self._registry, self._cfg["scan_viewer_max_curves"])
         self.query.setMinimumWidth(250)
         self.table = RunTable(self._registry, self.query.max_curves)
-        self.table.setMinimumWidth(330)
+        self.table.setMinimumWidth(360)
         self.plots = PlotPanel(self._registry.groups(), self._cfg["energy_tolerance_keV"])
         self.plots.setMinimumWidth(420)
 
@@ -118,7 +120,7 @@ class ScanViewerWindow(QMainWindow):
         for widget in (self.query, self.table, self.plots):
             self._splitter.addWidget(widget)
         self._splitter.setStretchFactor(2, 1)
-        self._splitter.setSizes([270, 470, 760])
+        self._splitter.setSizes([250, 560, 690])
         self.setCentralWidget(self._splitter)
 
         status = self.statusBar()
@@ -197,7 +199,8 @@ class ScanViewerWindow(QMainWindow):
             def select(runs):
                 return sd.default_selection(runs, self._registry, max_curves)
         job = ScanJob(self._client_factory, self._registry, query=query, select=select,
-                      skip_uids=frozenset(self._cache.uids()), parent=self)
+                      skip_uids=frozenset(self._cache.uids()),
+                      thresholds=self._thresholds, parent=self)
         self.statusBar().showMessage("Auto-refresh…" if auto else "Searching Tiled…")
         self._start_job(job, "auto" if auto else "refresh")
 
@@ -217,7 +220,8 @@ class ScanViewerWindow(QMainWindow):
                 "server. Consider 'Default' or 'Every n' instead.")
             if answer != QMessageBox.StandardButton.Yes:
                 return
-        job = ScanJob(self._client_factory, self._registry, runs=missing, parent=self)
+        job = ScanJob(self._client_factory, self._registry, runs=missing,
+                      thresholds=self._thresholds, parent=self)
         self.statusBar().showMessage(f"Downloading {len(missing)} runs…")
         self._start_job(job, "fetch")
 
@@ -333,7 +337,7 @@ class ScanViewerWindow(QMainWindow):
         state = {"geometry": bytes(self.saveGeometry().toHex()).decode("ascii"),
                  "splitter": self._splitter.sizes(),
                  "query": self.query.state(),
-                 "normalise": self.plots.normalise.isChecked()}
+                 "plots": self.plots.state()}
         try:
             with open(self._session_file, "w", encoding="utf-8") as fh:
                 json.dump(state, fh, indent=2)
@@ -358,7 +362,10 @@ class ScanViewerWindow(QMainWindow):
                 self._splitter.setSizes([int(s) for s in sizes])
             if isinstance(state.get("query"), dict):
                 self.query.restore(state["query"])
-            self.plots.normalise.setChecked(bool(state.get("normalise", False)))
+            plots = state.get("plots")
+            if not isinstance(plots, dict):              # session files before 0.3
+                plots = {"normalise": state.get("normalise", False)}
+            self.plots.restore(plots)
         except (TypeError, ValueError):
             pass
 

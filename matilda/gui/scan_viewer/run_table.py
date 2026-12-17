@@ -8,6 +8,11 @@ Failed and aborted runs are grey and unchecked by default.  The energy cell
 turns orange when the run's energy differs from the rest of its plot group
 (``energy_tolerance_keV``).  Selection logic itself (default thinning, every
 n-th) lives in ``matilda.scan_data``.
+
+Downloaded runs also show their peak analysis (``matilda.scan_analysis``):
+the aievaluator verdict (red when bad), the instrument's centroid ("Center",
+grey italic when lineup2 would have rejected the peak and so stored nothing),
+the FWHM and the maximum.  Tooltips give the reasons.
 """
 
 from __future__ import annotations
@@ -24,6 +29,7 @@ from .._qt import (
     QAbstractTableModel,
     QBrush,
     QColor,
+    QFont,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -37,9 +43,11 @@ from .._qt import (
     Signal,
 )
 
-COLUMNS = ("", "Time", "Plan", "Scan", "E (keV)", "Status", "x", "y")
+COLUMNS = ("", "Time", "Plan", "Scan", "E (keV)", "Status", "Verdict", "Center", "FWHM",
+           "Max", "x", "y")
 _GREY = QColor("#8a8a8a")
 _WARN = QColor("#f5c08a")
+_BAD = QColor("#f4b6b6")
 
 
 class RunTableModel(QAbstractTableModel):
@@ -134,18 +142,29 @@ class RunTableModel(QAbstractTableModel):
         col = index.column()
         if role == Qt.ItemDataRole.CheckStateRole and col == 0:
             return Qt.CheckState.Checked if run.uid in self._checked else Qt.CheckState.Unchecked
-        if role == Qt.ItemDataRole.ForegroundRole and not run.succeeded:
-            return QBrush(_GREY)
-        if role == Qt.ItemDataRole.BackgroundRole and COLUMNS[col] == "E (keV)" \
-                and run.uid in self._odd_energy:
-            return QBrush(_WARN)
+        name = COLUMNS[col]
+        scan = self._scans.get(run.uid)
+        summary = scan.summary if scan is not None else None
+        rejected = summary is not None and summary.success is False
+        if role == Qt.ItemDataRole.ForegroundRole:
+            if not run.succeeded or (name == "Center" and rejected):
+                return QBrush(_GREY)
+            return None
+        if role == Qt.ItemDataRole.FontRole and name == "Center" and rejected:
+            font = QFont()
+            font.setItalic(True)
+            return font
+        if role == Qt.ItemDataRole.BackgroundRole:
+            if name == "E (keV)" and run.uid in self._odd_energy:
+                return QBrush(_WARN)
+            if name == "Verdict" and summary is not None and summary.verdict == "bad":
+                return QBrush(_BAD)
+            return None
         if role == Qt.ItemDataRole.ToolTipRole:
-            return f"{_fmt_time(run.time, full=True)}  uid {run.uid}"
+            return _tooltip(name, run, scan)
         if role != Qt.ItemDataRole.DisplayRole:
             return None
-        scan = self._scans.get(run.uid)
         plan = self._registry.get(run.plan_name)
-        name = COLUMNS[col]
         if name == "Time":
             return _fmt_time(run.time)
         if name == "Plan":
@@ -156,6 +175,14 @@ class RunTableModel(QAbstractTableModel):
             return "" if scan is None or scan.energy_keV is None else f"{scan.energy_keV:.4f}"
         if name == "Status":
             return run.exit_status or "running"
+        if name == "Verdict":
+            return summary.verdict if summary else ""
+        if name == "Center":
+            return _fmt_num(summary.center if summary else None, ".8g")
+        if name == "FWHM":
+            return _fmt_num(summary.fwhm if summary else None, ".4g")
+        if name == "Max":
+            return _fmt_num(summary.max_y if summary else None, ".4g")
         if name == "x":
             return scan.x_field if scan else (plan.x_field if plan else "") or ""
         if name == "y":
@@ -183,6 +210,38 @@ def _is_checked(value) -> bool:
         return int(value) == Qt.CheckState.Checked.value
     except (TypeError, ValueError, AttributeError):
         return False
+
+
+def _fmt_num(value: float | None, fmt: str) -> str:
+    return "" if value is None else format(value, fmt)
+
+
+def _tooltip(name: str, run: RunSummary, scan: sd.Scan | None) -> str:
+    """Per-column tooltip: the reasons behind the analysis columns."""
+    base = f"{_fmt_time(run.time, full=True)}  uid {run.uid}"
+    summary = scan.summary if scan is not None else None
+    if summary is None or name not in ("Verdict", "Center", "FWHM", "Max"):
+        return base
+    if name == "Verdict":
+        why = summary.verdict_reason or "all aievaluator checks passed"
+        snr = "" if summary.snr is None else f"\nSNR {summary.snr:.1f}"
+        return f"aievaluator verdict: {summary.verdict} ({why}){snr}"
+    if name == "Center":
+        source = ("stored by the instrument (signal_stats stream)" if summary.source == "stored"
+                  else "recomputed here with the instrument's formula (apstools centroid)")
+        if summary.success is False:
+            verdict = ("lineup2 peak test failed: " + " ".join(summary.reasons)
+                       + "\n(a tune then stores nothing and returns the motor to its start)")
+        elif summary.success:
+            verdict = "lineup2 peak test passed (a tune moves the motor to this centroid)."
+        else:
+            verdict = ""
+        if scan.kind == "find":
+            verdict += "\nfind_* wide-search steps move to the maximum, not the centroid."
+        stored = scan.stored_result
+        before = "" if stored is None else f"\nCenter stored before this run: {stored:.8g}"
+        return f"Centroid, {source}.\n{verdict}{before}"
+    return base
 
 
 def _fmt_time(t: float | None, full: bool = False) -> str:

@@ -7,6 +7,26 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased] — 0.3.0.dev0
 
+### Added — Scan Viewer GUI, `matilda-scans` (2026-12-17)
+
+Staff tool for the instrument's tune and find scans stored in Tiled
+(`tune_mr/ar/a2rp/dx/dy`, `find_mr/ar/a2rp`). It replaces the Igor "Bluesky
+Plots" panel for these scans. User guide: `docs/scan-viewer.md`.
+
+- Pick scan types and a time window (quick "last 1 h … 3 d" buttons or a
+  date range). Runs are listed newest first; the checked ones are overlaid,
+  one tab per axis.
+- Long windows are thinned to "Max curves" per tab (newest kept, then evenly
+  spaced) and only checked runs are downloaded. Downloads run in the
+  background, throttled and cancellable, and are cached for the session.
+- Up to 10 curves get distinct colours and a legend; more are coloured by
+  time. Find scans are dashed, failed or aborted runs dotted and grey in the
+  table.
+- An orange banner, and orange energies in the table, when compared runs
+  differ by more than 5 eV.
+- Normalise to max, click a curve to identify it, CSV and image export,
+  optional auto-refresh, server and login status, remembered window state.
+
 ### Added — scan viewer core (2026-12-17)
 
 Headless groundwork for the `matilda-scans` staff tool, which plots tune and

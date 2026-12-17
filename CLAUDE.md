@@ -20,6 +20,7 @@ ruff check matilda/           # lint
 matilda                       # the polling daemon (beamline only)
 matilda-gui                   # interactive data reduction
 matilda-sample-plates         # sample-plate position editor
+matilda-scans                 # scan viewer: tune/find scans from Tiled (staff)
 ```
 
 `tests/manual_test.py` is a hand-run integration script with hardcoded local
@@ -60,6 +61,7 @@ matilda.py  ── polling loop (5 s sleep between cycles)
 | `matilda/gui/_qt.py` | Single Qt import point for `gui/` — import Qt names from here |
 | `matilda/gui/data_reduction/` | Interactive reduction GUI |
 | `matilda/gui/sample_plate_setup.py` | Sample-plate editor |
+| `matilda/gui/scan_viewer/` | Scan viewer GUI (`matilda-scans`); thin front end over `scan_data` |
 
 Site settings (`imagePath`, conda paths, Tiled server/catalog, look-back
 windows) come from `matilda/config.py`, i.e. `~/.matilda/config.json`, whose
@@ -131,7 +133,7 @@ is the end-to-end guard — keep it passing. Tests must not need Tiled or a disp
 | Deploying or debugging the daemon | `docs/service.md`, `docs/configuration.md`, `docs/operations.md`, `serv_matilda.sh`, `matilda_server.service` |
 | Installing | `docs/installation.md` |
 | Looking for open work | `TODO.md` (open items), `PLAN.md` (design history / notes) |
-| Working on the scan viewer / tune scans | `PLAN-scan-viewer.md` (design + task list), `TestData/tiled/` fixtures, `scripts/record_tiled_fixtures.py` |
+| Working on the scan viewer / tune scans | `docs/scan-viewer.md` (user guide), `PLAN-scan-viewer.md` (design + task list), `TestData/tiled/` fixtures, `scripts/record_tiled_fixtures.py` |
 | Working on the MCP server | `plans/mcp_server.md` |
 
 `ControlData/`, `TestData/` and `IgorExample/` are fixtures and references, not

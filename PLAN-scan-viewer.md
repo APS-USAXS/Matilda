@@ -663,19 +663,19 @@ changes. As built:
 
 ### Phase 2 — Scan Viewer GUI (`matilda/gui/scan_viewer/`)
 
-- [ ] **T2.1 Skeleton.**
+- [x] **T2.1 Skeleton.**
   - `__init__.py` with `main()`: `QApplication`, app icon from
     `matilda/gui/icon.py`, window title "Matilda — Scan Viewer".
   - `main_window.py` with the three-pane splitter and a status bar.
   - Entry point `matilda-scans = "matilda.gui.scan_viewer:main"` in
     `pyproject.toml`.
-- [ ] **T2.2 `worker.py`.**
+- [x] **T2.2 `worker.py`.**
   - A `QObject` moved to a `QThread`, with its own `TiledClient`.
   - Signals: `runs_found(list)`, `scan_ready(object)`, `progress(int, int)`,
     `failed(str)`, `finished()`.
   - The cancel flag is checked between requests. Fetching is sequential,
     and the throttle lives in the client.
-- [ ] **T2.3 `query_panel.py`.**
+- [x] **T2.3 `query_panel.py`.**
   - Plan checkboxes grouped by kind (Tunes / Find), built from the registry.
   - Quick buttons 1h / 4h / 12h / 24h / 3d, plus from/to `QDateTimeEdit`.
   - Max-curves spin box.
@@ -683,13 +683,13 @@ changes. As built:
   - Auto-refresh checkbox and interval.
   - Server status line from `server_info()` (host, catalog, auth required
     or not).
-- [ ] **T2.4 `run_table.py`.**
+- [x] **T2.4 `run_table.py`.**
   - `QTableView` with a table model. Columns: check, time, plan, scan_id,
     energy, x field, y field, status.
   - Failed runs greyed and unchecked.
   - Buttons: All / None / Every Nth.
   - Emits the checked set.
-- [ ] **T2.5 `plot_panel.py`.**
+- [x] **T2.5 `plot_panel.py`.**
   - One tab per group, each a pyqtgraph `PlotWidget` with a linear axis.
   - ≤10 curves: tab10 colours and a legend `#scan HH:MM`. More: a time
     colormap with a `ColorBarItem`.
@@ -697,23 +697,23 @@ changes. As built:
   - Normalise checkbox.
   - Energy warning banner, using `energy_mismatch` with
     `energy_tolerance_keV`.
-- [ ] **T2.6 Export.**
+- [x] **T2.6 Export.**
   - CSV of the checked curves in the current tab, with a header giving uid,
     scan_id, time, fields and energy.
   - Save image via the pyqtgraph `ImageExporter`. Either make the
     `sas_plot._save_plot_as_jpeg` helper public and reuse it, or add a small
     local one; decide when there.
-- [ ] **T2.7 Auto-refresh.** A `QTimer` that re-runs the search only and
+- [x] **T2.7 Auto-refresh.** A `QTimer` that re-runs the search only and
   fetches only uids not yet in the `ScanCache`.
-- [ ] **T2.8 Session persistence** in `~/.matilda_scans_session.json`:
+- [x] **T2.8 Session persistence** in `~/.matilda_scans_session.json`:
   geometry, splitter sizes, checked plans, time window, max curves.
-- [ ] **T2.9 Buttons.**
+- [x] **T2.9 Buttons.**
   - Colour with `raised_buttons.set_role()`, picking the role by what the
     button does.
   - No per-button background style sheets.
   - Run `python ~/GitHub/pyirena/scripts/sync_raised_buttons.py` and
     report any drift.
-- [ ] **T2.10 Docs.** `docs/scan-viewer.md` (with a screenshot); README;
+- [x] **T2.10 Docs.** `docs/scan-viewer.md` (with a screenshot); README;
   CLAUDE.md §1 (command), §2 (module row) and §4 (where to look); CHANGELOG.
 - [ ] **T2.11 Manual test checklist**, run on macOS, Windows and
   usaxscontrol (RHEL 8.10, PySide6 6.7.3):
@@ -724,6 +724,29 @@ changes. As built:
   - energy banner (use fixtures or a known energy change)
   - export CSV and image
   - session restore
+
+Phase 2 status: **T2.1–T2.10 done 2026-12-17; T2.11 open.** As built:
+- Jobs are short-lived `QThread` subclasses (`ScanJob`, `ServerCheckJob`),
+  each with its own `TiledClient`. Cleanup happens on `QThread.finished`, so
+  a thread is never destroyed while running.
+- A refresh reports whether the run list was capped at
+  `scan_viewer_max_runs` (no extra count request).
+- The selection logic (`default_selection`, `every_nth_selection`) and the
+  CSV export (`write_scans_csv`) live in `scan_data`, headless and tested in
+  CI. The GUI only calls them.
+- Checking a run that is not downloaded fetches it. More than 200 downloads
+  ask first. Auto-refresh adds, checks and downloads only new runs.
+- The run table shows `MM-DD HH:MM:SS`, with the full date and uid in the
+  tooltip.
+- Qt shim gained `QObject`, `QDateTime`, `QDateTimeEdit`, `QTableView`,
+  `QAbstractTableModel`, `QModelIndex`, `QPen`.
+- Offscreen GUI tests (`tests/test_scan_viewer_gui.py`, skipped without Qt)
+  run the real threads on the fixtures.
+- Live, offscreen on macOS: 4 h = 42 runs in 6 s; 24 h = 488 runs thinned to
+  98 curves in 14 s. The AR peak drift over the day is visible with colour
+  by time.
+- T2.11 still needs interactive runs on a real display: macOS, Windows, and
+  usaxscontrol (RHEL 8.10, PySide6 6.7.3).
 
 ### Phase 3 — minimal analysis
 

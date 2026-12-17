@@ -107,8 +107,50 @@ QFont = QtGui.QFont
 QIcon = QtGui.QIcon
 QPen = QtGui.QPen
 
+
+def prepare_platform_env(environ=None, plugins_dir: str | None = None) -> None:
+    """Quiet two harmless Linux start-up messages; call before ``QApplication``.
+
+    * ``Could not find the Qt platform plugin "wayland"``: the desktop session
+      is Wayland (RHEL 8 GNOME default) but this Qt build has no Wayland
+      plugin, so Qt complains and then falls back to xcb (XWayland).  When the
+      plugin is missing we ask for xcb directly.  An explicit
+      ``QT_QPA_PLATFORM`` is always respected.
+    * ``Qt: Session management error: None of the authentication protocols
+      specified are supported``: ``SESSION_MANAGER`` is set but this process
+      cannot authenticate to it (another account than the desktop owner, or
+      ssh -X).  Matilda does not use X session management, so the variable is
+      dropped for this process.
+
+    Does nothing on macOS and Windows.
+
+    Args:
+        environ: Environment mapping to edit (default ``os.environ``; tests).
+        plugins_dir: Qt plugin directory (default from ``QLibraryInfo``; tests).
+    """
+    import glob
+    import os
+    import sys
+
+    if not sys.platform.startswith("linux"):
+        return
+    env = os.environ if environ is None else environ
+    env.pop("SESSION_MANAGER", None)
+    if env.get("QT_QPA_PLATFORM"):
+        return
+    if env.get("XDG_SESSION_TYPE") != "wayland" and not env.get("WAYLAND_DISPLAY"):
+        return
+    if plugins_dir is None:
+        try:
+            plugins_dir = QtCore.QLibraryInfo.path(QtCore.QLibraryInfo.LibraryPath.PluginsPath)
+        except AttributeError:      # pragma: no cover - PyQt6 spelling
+            plugins_dir = QtCore.QLibraryInfo.location(QtCore.QLibraryInfo.PluginsPath)
+    if not glob.glob(os.path.join(plugins_dir, "platforms", "*qwayland*")):
+        env["QT_QPA_PLATFORM"] = "xcb"
+
+
 __all__ = [
-    "QtWidgets", "QtCore", "QtGui", "Signal", "QT_BINDING",
+    "QtWidgets", "QtCore", "QtGui", "Signal", "QT_BINDING", "prepare_platform_env",
     # QtWidgets
     "QAbstractItemView", "QApplication", "QCheckBox", "QComboBox", "QDateTimeEdit",
     "QDialog",

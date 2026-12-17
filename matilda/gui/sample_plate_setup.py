@@ -45,7 +45,7 @@ from ._qt import (
     QDialogButtonBox, QGroupBox,
     QAbstractItemView, QMenu, QListWidget, QListWidgetItem,
     QTextEdit, QScrollArea, QInputDialog,
-    Qt, QTimer, QSettings, Signal,
+    Qt, QTimer, QSettings, Signal, prepare_platform_env,
     QFont, QColor,
 )
 
@@ -2791,6 +2791,8 @@ class SamplePlateSetupWindow(QMainWindow):
 
 def run_sample_plate_setup():
     """Launch the Setup Sample Plates GUI.  Creates QApplication if needed."""
+    if QApplication.instance() is None:
+        prepare_platform_env()    # quiet Linux wayland / session warnings
     app = QApplication.instance() or QApplication([])
     raised_buttons.install(app)   # shared raised-button look (vendored from pyIrena)
     set_app_icon(app)             # Dock / taskbar / title-bar icon

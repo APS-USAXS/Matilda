@@ -105,6 +105,7 @@ matilda = "matilda.matilda:main"
 # GUI tool entry points (require pip install matilda[gui]):
 matilda-sample-plates = "matilda.gui.sample_plate_setup:run_sample_plate_setup"
 matilda-gui = "matilda.gui.data_reduction:main"
+matilda-scans = "matilda.gui.scan_viewer:main"
 
 [tool.setuptools.packages.find]
 # Package matilda/ and its subpackages (gui/, gui/data_reduction/, reduction/).

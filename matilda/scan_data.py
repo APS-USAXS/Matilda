@@ -20,12 +20,17 @@ Scan
 find_runs(client, plan_names, since, until, max_runs)
 fetch_scan(client, run, plan=None)
 decimate(items, max_curves)
+group_of(run, registry), default_selection(runs, registry, max_curves),
+every_nth_selection(runs, registry, n)
 energy_mismatch(scans, tol_keV), energy_segments(scans, tol_keV)
+write_scans_csv(scans, file)
 ScanCache
 """
 
 from __future__ import annotations
 
+import csv
+import datetime
 import logging
 import math
 import time
@@ -379,6 +384,44 @@ def decimate(items: Sequence, max_curves: int) -> list:
     return items[::step]
 
 
+def group_of(run: RunSummary, registry: ScanRegistry) -> str:
+    """Plot group of a run: the registry's group, else the plan name itself."""
+    plan = registry.get(run.plan_name)
+    return plan.group if plan else (run.plan_name or "?")
+
+
+def _succeeded_by_group(runs: Iterable[RunSummary],
+                        registry: ScanRegistry) -> dict[str, list[RunSummary]]:
+    groups: dict[str, list[RunSummary]] = {}
+    for run in runs:
+        if run.succeeded:
+            groups.setdefault(group_of(run, registry), []).append(run)
+    return groups
+
+
+def default_selection(runs: Sequence[RunSummary], registry: ScanRegistry,
+                      max_curves: int) -> list[str]:
+    """uids shown by default: per plot group, the successful runs thinned to
+    at most ``max_curves`` (newest always kept).  ``runs`` is newest first.
+    Failed and aborted runs are never selected by default.
+    """
+    uids = []
+    for group_runs in _succeeded_by_group(runs, registry).values():
+        uids += [r.uid for r in decimate(group_runs, max_curves)]
+    return uids
+
+
+def every_nth_selection(runs: Sequence[RunSummary], registry: ScanRegistry,
+                        n: int) -> list[str]:
+    """uids of every n-th successful run per plot group, starting with the newest."""
+    if n < 1:
+        raise ValueError("n must be >= 1")
+    uids = []
+    for group_runs in _succeeded_by_group(runs, registry).values():
+        uids += [r.uid for r in group_runs[::n]]
+    return uids
+
+
 def energy_mismatch(scans: Sequence[Scan], tol_keV: float) -> set[str]:
     """uids of scans whose energy differs from the newest known energy by > tol.
 
@@ -410,6 +453,41 @@ def energy_segments(scans: Sequence[Scan], tol_keV: float) -> list[int]:
     return segments
 
 
+CSV_COLUMNS = ("uid", "plan_name", "scan_id", "start_time", "exit_status", "energy_keV",
+               "x_field", "y_field", "x", "y")
+
+
+def write_scans_csv(scans: Iterable[Scan], file) -> int:
+    """Write scans as one long CSV table (one row per point); returns the row count.
+
+    Long format keeps scans of different lengths in one file and loads
+    directly into Igor, Excel or pandas.  ``start_time`` is local ISO time.
+
+    Args:
+        scans: Scans to write, in the order given.
+        file: Path or an open text file.
+    """
+    if isinstance(file, (str, bytes)) or hasattr(file, "__fspath__"):
+        with open(file, "w", newline="", encoding="utf-8") as fh:
+            return write_scans_csv(scans, fh)
+    writer = csv.writer(file)
+    file.write(f"# Matilda scan viewer export, "
+               f"{datetime.datetime.now().astimezone().isoformat(timespec='seconds')}\n")
+    writer.writerow(CSV_COLUMNS)
+    rows = 0
+    for scan in scans:
+        run = scan.run
+        start = (datetime.datetime.fromtimestamp(run.time).isoformat(timespec="seconds")
+                 if run.time is not None else "")
+        energy = "" if scan.energy_keV is None else repr(scan.energy_keV)
+        for xv, yv in zip(scan.x, scan.y, strict=True):
+            writer.writerow((run.uid, run.plan_name, run.scan_id, start, run.exit_status,
+                             energy, scan.x_field, scan.y_field, repr(float(xv)),
+                             repr(float(yv))))
+            rows += 1
+    return rows
+
+
 class ScanCache:
     """Downloaded scans by uid for one session.
 
@@ -430,6 +508,10 @@ class ScanCache:
 
     def get(self, uid: str) -> Scan | None:
         return self._items.get(uid)
+
+    def uids(self) -> list[str]:
+        """uids of all cached scans, oldest stored first."""
+        return list(self._items)
 
     def put(self, scan: Scan) -> bool:
         """Store a scan; returns False (not stored) for unfinished runs."""

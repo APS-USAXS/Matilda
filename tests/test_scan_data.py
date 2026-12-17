@@ -240,3 +240,40 @@ def test_cache_stores_only_finished_runs_and_evicts():
     assert len(cache) == 2 and "a" not in cache and cache.get("c").uid == "c"
     cache.clear()
     assert len(cache) == 0
+
+
+# --- selection and export (used by the GUI and later matilda-mcp) ---------------
+
+def run_(uid, plan, status="success"):
+    return RunSummary(uid, plan, 1, 1.0, exit_status=status)
+
+
+def test_default_selection_thins_per_group_and_skips_failures(registry):
+    runs = ([run_(f"ar{i}", "tune_ar") for i in range(10)] + [run_("far", "find_ar")]
+            + [run_("bad", "tune_mr", "fail"), run_("mr0", "tune_mr"),
+               run_("x0", "some_line_scan")])
+    sel = sd.default_selection(runs, registry, max_curves=4)
+    ar = [u for u in sel if u.startswith(("ar", "far"))]
+    assert len(ar) <= 4 and ar[0] == "ar0"          # tune_ar + find_ar share group 'ar'
+    assert "bad" not in sel and "mr0" in sel and "x0" in sel
+
+
+def test_every_nth_selection(registry):
+    runs = [run_(f"ar{i}", "tune_ar") for i in range(7)] + [run_("mr0", "tune_mr")]
+    assert sd.every_nth_selection(runs, registry, 3) == ["ar0", "ar3", "ar6", "mr0"]
+    with pytest.raises(ValueError):
+        sd.every_nth_selection(runs, registry, 0)
+
+
+def test_write_scans_csv(tmp_path):
+    a = fake_scan("a", 1.7e9, 21.0)
+    a.x, a.y = np.array([1.0, 2.0]), np.array([10.0, 20.0])
+    b = fake_scan("b", 1.7e9, None)
+    b.x, b.y = np.array([3.0]), np.array([30.0])
+    path = tmp_path / "out.csv"
+    assert sd.write_scans_csv([a, b], path) == 3
+    lines = path.read_text().splitlines()
+    assert lines[0].startswith("# Matilda scan viewer export")
+    assert lines[1] == ",".join(sd.CSV_COLUMNS)
+    assert lines[2].split(",")[0] == "a" and lines[2].endswith("1.0,10.0")
+    assert lines[4].split(",")[5] == ""                  # unknown energy left empty

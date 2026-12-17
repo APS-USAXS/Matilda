@@ -56,6 +56,7 @@ QCheckBox = QtWidgets.QCheckBox
 QComboBox = QtWidgets.QComboBox
 QDialog = QtWidgets.QDialog
 QDialogButtonBox = QtWidgets.QDialogButtonBox
+QDateTimeEdit = QtWidgets.QDateTimeEdit
 QDoubleSpinBox = QtWidgets.QDoubleSpinBox
 QFileDialog = QtWidgets.QFileDialog
 QFormLayout = QtWidgets.QFormLayout
@@ -80,6 +81,7 @@ QSizePolicy = QtWidgets.QSizePolicy
 QSpinBox = QtWidgets.QSpinBox
 QSplitter = QtWidgets.QSplitter
 QTabWidget = QtWidgets.QTabWidget
+QTableView = QtWidgets.QTableView
 QTableWidget = QtWidgets.QTableWidget
 QTableWidgetItem = QtWidgets.QTableWidgetItem
 QTextEdit = QtWidgets.QTextEdit
@@ -90,6 +92,10 @@ QWidget = QtWidgets.QWidget
 
 # --- QtCore ------------------------------------------------------------------
 Qt = QtCore.Qt
+QAbstractTableModel = QtCore.QAbstractTableModel
+QDateTime = QtCore.QDateTime
+QModelIndex = QtCore.QModelIndex
+QObject = QtCore.QObject
 QSettings = QtCore.QSettings
 QThread = QtCore.QThread
 QTimer = QtCore.QTimer
@@ -99,21 +105,24 @@ QBrush = QtGui.QBrush
 QColor = QtGui.QColor
 QFont = QtGui.QFont
 QIcon = QtGui.QIcon
+QPen = QtGui.QPen
 
 __all__ = [
     "QtWidgets", "QtCore", "QtGui", "Signal", "QT_BINDING",
     # QtWidgets
-    "QAbstractItemView", "QApplication", "QCheckBox", "QComboBox", "QDialog",
+    "QAbstractItemView", "QApplication", "QCheckBox", "QComboBox", "QDateTimeEdit",
+    "QDialog",
     "QDialogButtonBox", "QDoubleSpinBox", "QFileDialog", "QFormLayout",
     "QFrame", "QGridLayout", "QGroupBox", "QHBoxLayout", "QHeaderView",
     "QInputDialog", "QLabel", "QLineEdit", "QListWidget", "QListWidgetItem",
     "QMainWindow", "QMenu", "QMessageBox", "QPlainTextEdit", "QProgressBar",
     "QPushButton", "QScrollArea", "QSizePolicy", "QSpinBox", "QSplitter",
     "QTabWidget",
-    "QTableWidget", "QTableWidgetItem", "QTextEdit", "QTreeWidget",
+    "QTableView", "QTableWidget", "QTableWidgetItem", "QTextEdit", "QTreeWidget",
     "QTreeWidgetItem", "QVBoxLayout", "QWidget",
     # QtCore
-    "Qt", "QSettings", "QThread", "QTimer",
+    "Qt", "QAbstractTableModel", "QDateTime", "QModelIndex", "QObject", "QSettings",
+    "QThread", "QTimer",
     # QtGui
-    "QBrush", "QColor", "QFont", "QIcon",
+    "QBrush", "QColor", "QFont", "QIcon", "QPen",
 ]

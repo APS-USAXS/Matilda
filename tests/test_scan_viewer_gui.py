@@ -111,6 +111,39 @@ def test_checking_a_run_downloads_it_and_normalise(app):
     win.close()
 
 
+def test_normalise_and_shift_refit_axes_after_user_zoom(app):
+    # A mouse zoom switches pyqtgraph's auto-range off; toggling Normalise
+    # must still bring the curves (max 1 vs raw currents) back into view.
+    # pyqtgraph applies auto-range at paint time, so the window must be shown.
+    win = make_window(app)
+    win.show()
+    win.refresh()
+    wait_idle(app, win)
+    win.plots.select_group("ar")
+    app.processEvents()
+    ar = win.plots._plots["ar"]
+    view = ar.plot.getViewBox()
+    raw_max = max(np.nanmax(c.yData) for c in ar.plot.listDataItems())
+    assert raw_max > 2.0                                   # fixture is not already ~1
+    view.scaleBy((0.1, 0.1))                               # what a wheel zoom does
+    assert view.autoRangeEnabled() == [False, False]
+    win.plots.normalise.setChecked(True)
+    app.processEvents()
+    assert view.autoRangeEnabled()[1] and not view.autoRangeEnabled()[0]
+    lo, hi = view.viewRange()[1]
+    assert lo < 1.0 <= hi < 1.5                            # fitted to the normalised curves
+    win.plots.normalise.setChecked(False)
+    app.processEvents()
+    assert view.viewRange()[1][1] >= raw_max               # and back to raw scale
+    view.scaleBy((0.1, 0.1))
+    win.plots.shift.setChecked(True)
+    app.processEvents()
+    assert view.autoRangeEnabled()[0]
+    xlo, xhi = view.viewRange()[0]
+    assert xlo < 0.0 < xhi                                 # shifted curves sit around 0
+    win.close()
+
+
 def test_energy_banner_flags_odd_runs(app):
     win = make_window(app)
     win.refresh()

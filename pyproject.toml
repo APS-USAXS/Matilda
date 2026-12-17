@@ -10,7 +10,7 @@ name = "Matilda"
 # also meant a shallow CI checkout or a tarball install reported a bogus
 # version into every NXcanSAS file written by hdf5code.py.
 # Bump this here, then tag the release with the matching v<version>.
-version = "0.3.0.dev0"
+version = "0.3.0"
 description = "Live data processing package for USAXS/SAXS/WAXS instrument"
 readme = "README.md"
 authors = [

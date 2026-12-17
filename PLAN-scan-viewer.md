@@ -789,7 +789,7 @@ Phase 2 status: **T2.1–T2.10 done 2026-12-17; T2.11 macOS + usaxscontrol done,
 - [ ] **T3.6 Wrap-up.** Docs and CHANGELOG. Decide the version bump
   (e.g. `0.3.0`) together with the merge of `feature/scan-viewer`, and open
   the PR. *Docs, CHANGELOG and screenshot done 2026-12-17; version bump and
-  PR open.*
+  PR open.* Version 0.3.0 set 2026-12-17; PR opened.
 
 Phase 3 status: **T3.1–T3.5 done 2026-12-17.** Findings and as-built notes:
 

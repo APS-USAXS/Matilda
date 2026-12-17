@@ -53,6 +53,7 @@ matilda.py  ── polling loop (5 s sleep between cycles)
 | `matilda/readfromtiled.py` | Tiled queries (daemon) |
 | `matilda/tiled_client.py` | Auth-ready, throttled Tiled client (scan viewer; later daemon, MCP) |
 | `matilda/scan_data.py` | 1-D scans (tune/find) from Tiled: registry, search, download, decimation |
+| `matilda/scan_analysis.py` | Peak stats: instrument centroid (apstools `lineup2`), aievaluator verdict |
 | `matilda/config.py` | Site config `~/.matilda/config.json` (defaults = beamline values) |
 | `matilda/supportFunctions.py` | Shared helpers; re-exports HDF5 helpers (`F401` allowed) |
 | `matilda/supportNikaFunctions.py` | Nika-derived 2-D routines |

@@ -7,6 +7,28 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased] — 0.3.0.dev0
 
+### Added — Scan Viewer peak analysis (2026-12-17)
+
+- `matilda/scan_analysis.py`: the peak center, FWHM and peak test exactly as
+  the tune computes them (apstools `lineup2`: centroid = sum(x·y)/sum(y), raw
+  y). Checked against the centers the tunes stored. Also aievaluator's
+  good / bad tune verdict, ported unchanged; its thresholds are site
+  settings (`tune_verdict_snr_min`, `tune_verdict_fwhm_max_fraction`,
+  `tune_verdict_edge_fraction`).
+- Scan Viewer: Verdict, Center, FWHM and Max columns with the reasons in
+  tooltips; "Shift to center"; a trend plot of center / FWHM / max vs time
+  under the curves, broken at energy changes; "Export table…" (one row per
+  scan).
+- Runs written by apstools ≥ 1.7.10 carry their own `signal_stats` stream;
+  the viewer shows those stored values when present. The search now also
+  returns each run's stream names, so there are no extra requests.
+
+### Fixed — Linux GUI start-up messages (2026-12-17)
+
+- All Matilda GUIs: no more `Could not find the Qt platform plugin
+  "wayland"` and `Qt: Session management error` lines on RHEL 8 Wayland
+  desktops (`_qt.prepare_platform_env`).
+
 ### Added — Scan Viewer GUI, `matilda-scans` (2026-12-17)
 
 Staff tool for the instrument's tune and find scans stored in Tiled

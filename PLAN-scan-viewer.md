@@ -334,6 +334,15 @@ Plan checkboxes are grouped by kind (Tunes / Find, later Line / Energy).
   also compares both.
 - Agree the stream and field names before the patch, so Matilda can read
   them unchanged.
+- **Update 2026-12-17 (T3.1): no bluesky-bits patch is needed.** Released
+  apstools 1.7.10 and newer `lineup2` already write this stream: stream
+  `signal_stats`, device `lineup2_signal_stats`, so columns
+  `lineup2_signal_stats_centroid`, `_fwhm`, `_sigma`, `_x_at_max_y`,
+  `_max_y`, `_min_y`, `_success`, … (plus `_reasons` as text), written just
+  before the run closes. The beamline runs the older snapshot
+  1.7.10.dev23+g1992abc27, which predates it (live runs have only
+  `baseline` and `primary`). **Upgrading apstools on the beamline to
+  ≥ 1.7.10 is the whole change.** Matilda already reads the stream (T3.4).
 
 ---
 
@@ -715,7 +724,7 @@ changes. As built:
     report any drift.
 - [x] **T2.10 Docs.** `docs/scan-viewer.md` (with a screenshot); README;
   CLAUDE.md §1 (command), §2 (module row) and §4 (where to look); CHANGELOG.
-- [ ] **T2.11 Manual test checklist**, run on macOS, Windows and
+- [~] **T2.11 Manual test checklist**, run on macOS, Windows and
   usaxscontrol (RHEL 8.10, PySide6 6.7.3):
   - start with Tiled reachable and unreachable
   - refresh over 1 h and over 3 d (decimation)
@@ -725,7 +734,11 @@ changes. As built:
   - export CSV and image
   - session restore
 
-Phase 2 status: **T2.1–T2.10 done 2026-12-17; T2.11 open.** As built:
+  2026-12-17: macOS OK; usaxscontrol OK (two harmless console messages,
+  wayland plugin and X session manager, now silenced by
+  `_qt.prepare_platform_env`). Windows not yet run.
+
+Phase 2 status: **T2.1–T2.10 done 2026-12-17; T2.11 macOS + usaxscontrol done, Windows open.** As built:
 - Jobs are short-lived `QThread` subclasses (`ScanJob`, `ServerCheckJob`),
   each with its own `TiledClient`. Cleanup happens on `QThread.finished`, so
   a thread is never destroyed while running.
@@ -750,11 +763,11 @@ Phase 2 status: **T2.1–T2.10 done 2026-12-17; T2.11 open.** As built:
 
 ### Phase 3 — minimal analysis
 
-- [ ] **T3.1 Read the source** of apstools `SignalStatsCallback` and
+- [x] **T3.1 Read the source** of apstools `SignalStatsCallback` and
   pysumreg. The versions are in the run metadata: apstools
   1.7.10.dev23, pysumreg 1.0.7. Write down the exact centroid, sigma and
   FWHM definitions, including background handling.
-- [ ] **T3.2 `matilda/scan_analysis.py`: `signal_stats(x, y)`.** Tests:
+- [x] **T3.2 `matilda/scan_analysis.py`: `signal_stats(x, y)`.** Tests:
   - a synthetic Gaussian with known values
   - edge cases: a flat signal, all-negative values, fewer than 3 points
   - the **fixture validation**: centroid(run N) == stored center in run
@@ -762,20 +775,82 @@ Phase 2 status: **T2.1–T2.10 done 2026-12-17; T2.11 open.** As built:
   Find out whether the match is exact. If not, document the source of the
   difference (rounding of the stored PV, or a different background
   treatment) before choosing a tolerance.
-- [ ] **T3.3 GUI.** Table columns for center, FWHM and max;
+- [x] **T3.3 GUI.** Table columns for center, FWHM and max;
   "shift to center"; a trend panel per tab (center, FWHM or max vs time)
   with breaks at energy changes.
-- [ ] **T3.4 Stored-stats hook.** A placeholder in `fetch_scan` that reads
+- [x] **T3.4 Stored-stats hook.** A placeholder in `fetch_scan` that reads
   the upstream `tune_stats` stream when present (§6.1). Keep it inactive
   until the stream exists.
-- [ ] **T3.5 aievaluator port** (§6): `peak_metrics` and `verdict_for` into
+- [x] **T3.5 aievaluator port** (§6): `peak_metrics` and `verdict_for` into
   `scan_analysis`, thresholds in site config. Tests are ported from
   aievaluator's tests, and a fixture check that the numbers equal what
   aievaluator reports for the same runs. GUI: a verdict column in the run
   table.
 - [ ] **T3.6 Wrap-up.** Docs and CHANGELOG. Decide the version bump
   (e.g. `0.3.0`) together with the merge of `feature/scan-viewer`, and open
-  the PR.
+  the PR. *Docs, CHANGELOG and screenshot done 2026-12-17; version bump and
+  PR open.*
+
+Phase 3 status: **T3.1–T3.5 done 2026-12-17.** Findings and as-built notes:
+
+- **T3.1 — the instrument's definition.** In apstools ≥ 1.7.9 (so also the
+  beamline's 1.7.10.dev23) `SignalStatsCallback` uses
+  `apstools.utils.statistics.xy_statistics` (numpy); pysumreg is only a
+  deprecated side path. The code is identical in 1.7.9, 1.7.10 and 1.8.1.
+  - centroid = `np.average(x, weights=y)`: raw y, **no background
+    subtraction**.
+  - variance = y-weighted spread about the centroid, clipped at 0; sigma =
+    its square root.
+  - FWHM: from the first maximum, walk outwards in scan order until y ≤
+    (max + min) / 2, then interpolate linearly.
+  - `lineup2` peak test: (max − min) / (mean − min) > `peak_factor` 1.5,
+    FWHM ≤ `width_factor` 0.8 × x range, FWHM ≠ 0, sigma ≠ 0. On success it
+    moves to the centroid, clipped to the scan range. On failure it returns
+    the motor to the start, and the tune writes nothing. The bluesky-bits
+    tunes use the defaults, with `nscans=1`.
+  - It accepts a plain slope as a "peak" (ratio 2, half-width 0.5): the
+    reason find_* exists. Reproduced and tested.
+- **T3.2 — validation.**
+  - The port equals apstools on all 13 fixture runs and about 2000 random
+    signals, to 1e-12 relative. Reference values are frozen in
+    `TestData/scan_analysis/apstools_reference.json`.
+  - centroid(run N) vs the center stored by run N, read from run N+1's
+    baseline: tune_ar 4300 −2.1e-6, 4325 −8.5e-7; tune_mr 2070 −9.0e-7 deg.
+    That is the motor positioning accuracy; tolerance 3e-6 deg.
+  - **tune_mr 2067 is a positioning miss.** It passed the peak test
+    (centroid 8.8411353), but MR stopped at 8.8412888, 1.5e-4 deg
+    (≈ 0.1 FWHM) away. Scan 2068, 10 s later, already shows that value, and
+    the next MR scan (2070) is centred on it. Worth checking the MR motor's
+    retry deadband / backlash. The test asserts the miss explicitly.
+  - aievaluator's `centroid_com` is within the same 2e-6, so these data
+    cannot tell the two centroids apart. The instrument's one is shown.
+- **T3.3 — GUI.**
+  - Run table: Verdict (red when bad), Center (grey italic when the peak
+    test fails), FWHM, Max; tooltips with the reasons and the center stored
+    before the run.
+  - Plots: "Shift to center"; a trend plot under each overlay (center /
+    FWHM / max / off vs time, in the curves' colours, broken at energy
+    changes, hollow = peak test failed, triangle = find_*, clickable).
+    "Export table…" uses `scan_data.write_summary_csv`.
+  - Scans are analysed in the worker thread. Session stores shift and trend.
+  - Live, 24 h: 490 runs, 98 plotted in 14 s, all good. The AR center
+    drifted 2.7e-4 deg over the day.
+- **T3.4.** The search asks for `summary.stream_names`
+  (`RunSummary.stream_names`). `fetch_scan` reads `signal_stats` only for
+  runs that list it, so there is no extra request today. Stored values
+  override recomputed ones (`ScanSummary.source = "stored"`). Tested with a
+  synthetic stream; not yet seen live.
+- **T3.5.** `peak_metrics` / `verdict_for` are numerically identical to
+  aievaluator 701222e on its two fixtures and all 13 Tiled fixtures. The
+  only API change: `verdict_for` takes `exit_status` instead of the scan
+  dict. Thresholds: `tune_verdict_*` (5.0 / 0.5 / 0.05).
+  - The verdict is stricter than the peak test. tune_ar 4330 succeeded
+    (stored center matched) but is `bad`: FWHM 0.62 of the range, SNR 11,
+    edges at about 8e6 UPD.
+- Known, harmless: the offscreen GUI tests end with a pyqtgraph
+  "Failed to disconnect … destroyed()" RuntimeWarning at interpreter exit
+  (its exit hook meets a widget Python already deleted). It does not occur
+  on a real application exit.
 
 ### Phase 4 — daemon tune JPEGs (`feature/daemon-tune-plots`, outline)
 

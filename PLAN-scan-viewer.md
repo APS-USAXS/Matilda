@@ -566,7 +566,7 @@ Phase 0 status: **done 2026-12-17.**
 
 ### Phase 1 — headless core
 
-- [ ] **T1.1 Site config** (`matilda/config.py`, `tests/test_config.py`,
+- [x] **T1.1 Site config** (`matilda/config.py`, `tests/test_config.py`,
   `docs/configuration.md`).
   - New keys with defaults and `HELP` text:
     - `tiled_url` = `""`
@@ -583,7 +583,7 @@ Phase 0 status: **done 2026-12-17.**
     - an existing config file *without* the new keys loads unchanged
     - wrong types fall back to the default
     - `resolve_tiled_base_url` in both modes
-- [ ] **T1.2 `matilda/tiled_client.py`, transport.**
+- [x] **T1.2 `matilda/tiled_client.py`, transport.**
   - Typed errors: `TiledError` → `TiledUnavailable`, `TiledAuthError`,
     `TiledBadResponse`.
   - `AuthProvider` protocol: `apply(session)`, `refresh() -> bool`,
@@ -596,7 +596,7 @@ Phase 0 status: **done 2026-12-17.**
     - other HTTP errors or bad JSON → `TiledBadResponse`
   - Tests use a fake session and fake clock: throttle spacing, each error
     path, refresh-and-retry.
-- [ ] **T1.3 `TiledClient.server_info()`, `search()`, `iter_search()`.**
+- [x] **T1.3 `TiledClient.server_info()`, `search()`, `iter_search()`.**
   - Filter builders: plans (`filter[in]` on `plan_name`), time range
     (`since`/`until`, `timezone`), `select_metadata`, sort, paging with
     `page[offset]` / `page[limit]`.
@@ -606,19 +606,19 @@ Phase 0 status: **done 2026-12-17.**
   - `iter_search` stops at `max_runs` or when a short page arrives.
   - Tests: query construction (per the T0.1 encoding finding), parsing of
     the `search_tunes.json` fixture, paging.
-- [ ] **T1.4 `TiledClient.stream_columns(uid, stream, fields)`** →
+- [x] **T1.4 `TiledClient.stream_columns(uid, stream, fields)`** →
   `dict[str, np.ndarray]` (float).
   - Uses repeated `field=` parameters.
   - Missing-field behaviour follows the T0.1 finding.
   - Tests on the primary and baseline fixtures.
-- [ ] **T1.5 `matilda/scan_data.py`, registry.**
+- [x] **T1.5 `matilda/scan_data.py`, registry.**
   - `ScanPlan` (frozen dataclass) and `load_registry(cfg)`, which validates
     entries and logs and skips bad ones.
   - Lookups: by plan name, groups in display order, plans by kind.
   - Tests: the default registry, a bad entry skipped, a user-added plan.
-- [ ] **T1.6 `find_runs(client, plan_names, since, until, max_runs)`**:
+- [x] **T1.6 `find_runs(client, plan_names, since, until, max_runs)`**:
   newest first, through `iter_search`. Test on fixtures.
-- [ ] **T1.7 `fetch_scan(client, run, plan, want_energy=True) -> Scan | None`.**
+- [x] **T1.7 `fetch_scan(client, run, plan, want_energy=True) -> Scan | None`.**
   - Resolves the fields from the registry first, then the metadata fallback
     (`hints` / `motors[0]` for x; first detector outside the `scaler0` /
     `fx4_` families for y). The fallback logic is copied from
@@ -628,23 +628,38 @@ Phase 0 status: **done 2026-12-17.**
     propagates when the server is unreachable.
   - Tests: every fixture plan, metadata fallback with a registry entry of
     `None`, a mismatched-size case.
-- [ ] **T1.8 Helpers.**
+- [x] **T1.8 Helpers.**
   - `decimate(runs, max_curves)`: newest run kept, then every k-th.
   - `energy_mismatch(scans, tol_keV)`: returns which runs differ.
   - `ScanCache`: keyed by uid; caches only runs that have an exit status.
   - Tests for each, including the edges: 0 or 1 runs, and `max_curves`
     greater than or equal to the number of runs.
-- [ ] **T1.9 Headless guard test.** `tiled_client`, `scan_data` (and later
+- [x] **T1.9 Headless guard test.** `tiled_client`, `scan_data` (and later
   `scan_analysis`) must not import `matplotlib`. Qt and `matilda.gui` are
   already covered by `test_gui_qt_shim.py`'s daemon scan.
-- [ ] **T1.10 `python -m matilda.scan_data` demo.** Prints the last N runs
+- [x] **T1.10 `python -m matilda.scan_data` demo.** Prints the last N runs
   per group from the live server (like `convertTune.__main__`). Manual live
   check on the subnet.
-- [ ] **T1.11 pyqtgraph floor.** `pyqtgraph>=0.13.7` in `pyproject.toml`
+- [x] **T1.11 pyqtgraph floor.** `pyqtgraph>=0.13.7` in `pyproject.toml`
   (`[gui]` and `[all]`) and `environment.yml`, with a comment.
-- [ ] **T1.12 Docs.** CHANGELOG `[Unreleased]` "Added — scan viewer core";
+- [x] **T1.12 Docs.** CHANGELOG `[Unreleased]` "Added — scan viewer core";
   `docs/architecture.md` module entries; CLAUDE.md §2 table rows for
   `tiled_client.py` and `scan_data.py`.
+
+Phase 1 status: **done 2026-12-17.** No daemon or `readfromtiled.py`
+changes. As built:
+- `scan_data.Scan.baseline` holds the first reading of each fetched baseline
+  field. `stored_result` is the plan's `result_field` read at the *start* of
+  the run, i.e. the previous successful run's result.
+- `TiledNoSuchField.field` names the missing column. `fetch_scan` lists the
+  columns and retries once.
+- `iter_search` caps each page at the requested size even if the server
+  returns more.
+- Each `scan_plans` entry has an optional `result_field` (not in the first
+  draft of §4.2).
+- Live demo, 72 h window: 1000 runs found, downloads in ~5 s. The dx/dy
+  tunes (2026-12-15) ran at 28 keV versus 21 keV now, a real case for the
+  energy warning.
 
 ### Phase 2 — Scan Viewer GUI (`matilda/gui/scan_viewer/`)
 

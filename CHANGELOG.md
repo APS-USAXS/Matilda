@@ -7,6 +7,28 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased] — 0.3.0.dev0
 
+### Added — scan viewer core (2026-12-17)
+
+Headless groundwork for the `matilda-scans` staff tool, which plots tune and
+find scans from Tiled (replacing the Igor Bluesky reader for tunes). Design
+and task list: `PLAN-scan-viewer.md`. No change to the daemon or the
+reduction path.
+
+- `matilda/tiled_client.py`: Tiled client with a request throttle (protects
+  the beamline server), typed errors, and an authentication hook ready for
+  API-key or token login (only "no login" today). It downloads only the
+  columns needed (~1 kB per tune instead of ~24 kB).
+- `matilda/scan_data.py`: scan-plan registry (`tune_mr/ar/a2rp/dx/dy`,
+  `find_mr/ar/a2rp`), run search, download with a fallback to run metadata,
+  decimation of long series, energy checks (±5 eV) and a session cache.
+- Site config keys `tiled_url`, `tiled_auth`, `tiled_min_interval_s`,
+  `scan_plans`, `scan_viewer_max_curves`, `scan_viewer_max_runs`,
+  `energy_tolerance_keV` (see `docs/configuration.md`). Existing config files
+  load unchanged.
+- Recorded Tiled responses in `TestData/tiled/` (from
+  `scripts/record_tiled_fixtures.py`) so the tests run without a server.
+- `pyqtgraph>=0.13.7` floor in the `[gui]` extra, matching Bernardyn.
+
 ### Fixed — FX4 "Ext. trig." sliver points (2026-12-06)
 
 - Firmware 26.10.151957 occasionally closes a fly-scan point twice at one

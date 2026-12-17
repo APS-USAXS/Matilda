@@ -49,7 +49,9 @@ matilda.py  ── polling loop (5 s sleep between cycles)
 | `matilda/convert*.py` | Per-technique reduction to I(Q) |
 | `matilda/desmearing*.py` | Slit desmearing (USAXS) |
 | `matilda/hdf5code.py` | All NXcanSAS HDF5 read/write |
-| `matilda/readfromtiled.py` | Tiled queries |
+| `matilda/readfromtiled.py` | Tiled queries (daemon) |
+| `matilda/tiled_client.py` | Auth-ready, throttled Tiled client (scan viewer; later daemon, MCP) |
+| `matilda/scan_data.py` | 1-D scans (tune/find) from Tiled: registry, search, download, decimation |
 | `matilda/config.py` | Site config `~/.matilda/config.json` (defaults = beamline values) |
 | `matilda/supportFunctions.py` | Shared helpers; re-exports HDF5 helpers (`F401` allowed) |
 | `matilda/supportNikaFunctions.py` | Nika-derived 2-D routines |
@@ -129,6 +131,8 @@ is the end-to-end guard — keep it passing. Tests must not need Tiled or a disp
 | Deploying or debugging the daemon | `docs/service.md`, `docs/configuration.md`, `docs/operations.md`, `serv_matilda.sh`, `matilda_server.service` |
 | Installing | `docs/installation.md` |
 | Looking for open work | `TODO.md` (open items), `PLAN.md` (design history / notes) |
+| Working on the scan viewer / tune scans | `PLAN-scan-viewer.md` (design + task list), `TestData/tiled/` fixtures, `scripts/record_tiled_fixtures.py` |
+| Working on the MCP server | `plans/mcp_server.md` |
 
 `ControlData/`, `TestData/` and `IgorExample/` are fixtures and references, not
 shipped code; `CodeFragments`, `IgorExample` and `docs` are excluded from ruff.

@@ -240,6 +240,23 @@ Key functions: `FindLastScanData`, `FindLastBlankScan`, `FindScanDataByName`
 Default server: `http://usaxscontrol.xray.aps.anl.gov:8000` / catalog: `usaxs_MongoDB`.
 Server, port, catalog and timeout come from the site config (`tiled_*` keys).
 
+**`matilda/tiled_client.py`**
+Auth-ready, throttled Tiled REST client used by the scan viewer (later also
+the daemon and matilda-mcp).  `TiledClient` (`server_info`, `search` /
+`iter_search` → `RunSummary`, field-selected `stream_columns`,
+`list_columns`), typed errors (`TiledUnavailable`, `TiledAuthError`,
+`TiledBadResponse`, `TiledNoSuchField`), pluggable `AuthProvider` (only
+`NoAuth` today).  requests + numpy only.  `readfromtiled.py` still serves
+the daemon's reduction queries; it moves onto this client when Tiled gets
+authentication (PLAN-scan-viewer.md, Phase 5).
+
+**`matilda/scan_data.py`**
+1-D Bluesky scans (tune/find scans first) from Tiled: `ScanPlan` registry
+from the `scan_plans` config key, `find_runs`, `fetch_scan` (registry
+fields, else run metadata; recovers once from a missing column), `decimate`,
+`energy_mismatch` / `energy_segments`, `ScanCache`.  numpy +
+`tiled_client` only.  Live demo: `python -m matilda.scan_data [hours]`.
+
 **`matilda/config.py`**
 Site configuration: `~/.matilda/config.json` (or `$MATILDA_CONFIG`), merged
 over the built-in 12-ID-E defaults (`DEFAULTS`).  Importing it only reads the

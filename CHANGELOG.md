@@ -23,6 +23,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   the viewer shows those stored values when present. The search now also
   returns each run's stream names, so there are no extra requests.
 
+### Fixed — Scan Viewer axes after "Normalise to max" (2026-12-17)
+
+- Toggling "Normalise to max" now re-fits the y axis, and "Shift to center"
+  the x axis, on every tab. After any mouse zoom pyqtgraph had switched
+  auto-range off, so the curves (max 1 normalised vs raw currents of 1e8)
+  stayed out of view until right-click → View All. It showed on `ar`, the
+  tab users zoom into, but the code was the same for all tabs. New scans and
+  auto refresh still keep the user's zoom.
+
 ### Fixed — Linux GUI start-up messages (2026-12-17)
 
 - All Matilda GUIs: no more `Could not find the Qt platform plugin

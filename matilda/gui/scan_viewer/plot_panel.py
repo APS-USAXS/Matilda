@@ -200,6 +200,19 @@ class GroupPlot(QWidget):
         self._draw_trend(scans, colours, trend, tol_keV)
         return odd
 
+    def rescale(self, x: bool = False, y: bool = False) -> None:
+        """Turn auto-range back on for the overlay's x and/or y axis.
+
+        pyqtgraph switches auto-range off for good as soon as the user zooms
+        or pans with the mouse, so after a zoom a change of data scale
+        (normalised max 1 vs raw currents of 1e8) would leave the view
+        pointing at empty space until "View All".
+        """
+        if x:
+            self.plot.enableAutoRange(axis="x")
+        if y:
+            self.plot.enableAutoRange(axis="y")
+
     def _draw_trend(self, scans: list[sd.Scan], colours: list, trend: str,
                     tol_keV: float) -> None:
         attr, label = TRENDS.get(trend, TRENDS["Center"])
@@ -264,12 +277,14 @@ class PlotPanel(QWidget):
         controls = QHBoxLayout()
         self.normalise = QCheckBox("Normalise to max")
         self.normalise.setToolTip("Divide each curve by its maximum to compare shapes")
-        self.normalise.toggled.connect(self._redraw)
+        # Both change the data scale on one axis, so that axis is re-fitted;
+        # other redraws (new scans, auto refresh) keep the user's zoom.
+        self.normalise.toggled.connect(lambda: self._redraw_rescaled(y=True))
         controls.addWidget(self.normalise)
         self.shift = QCheckBox("Shift to center")
         self.shift.setToolTip("Subtract each scan's centroid (the value the tune moves to) "
                               "to compare shapes when the peak has moved")
-        self.shift.toggled.connect(self._redraw)
+        self.shift.toggled.connect(lambda: self._redraw_rescaled(x=True))
         controls.addWidget(self.shift)
         controls.addWidget(QLabel("Trend:"))
         self.trend = QComboBox()
@@ -323,6 +338,12 @@ class PlotPanel(QWidget):
             index = self.tabs.indexOf(plot)
             self.tabs.setTabText(index, f"{group} ({len(scans)})" if scans else group)
         self.odd_energy_changed.emit(odd)
+
+    def _redraw_rescaled(self, x: bool = False, y: bool = False) -> None:
+        """Redraw, then re-fit the given axis on every tab (not only the visible one)."""
+        self._redraw()
+        for plot in self._plots.values():
+            plot.rescale(x=x, y=y)
 
     def state(self) -> dict:
         return {"normalise": self.normalise.isChecked(), "shift": self.shift.isChecked(),

@@ -8,6 +8,7 @@ Status: **plan only.** Nothing here is implemented.
 | 2026-12-16 | JIL decisions folded in (§0); tune-scan tools added (§9); shared-code and one-environment design (§7); local-then-beamline schedule (§12). |
 | 2026-12-16 | Tune tools decided for Matilda, aievaluator to be retired over time (§9, §15); routine re-reduction reasons (§0, §8); blank discussion deferred (§14); Tiled verified reachable from the Mac (§9). |
 | 2026-12-17 | Aligned with the scan viewer (`PLAN-scan-viewer.md`), which lands first. Tune tools now sit on its headless core (`tiled_client`, `scan_data`, `scan_analysis`), not on `convertTune` / `readfromtiled`; tools renamed to generic scan tools; fixtures shared (§2, §9, §11, §12). |
+| 2026-12-17 | Scan viewer Phases 0–3 are done: `scan_analysis` exists, with aievaluator's metrics and verdict already ported. Plan now builds on it as-is (`summarize` → `ScanSummary`, `VerdictThresholds`); only the headless PNG still waits on scan viewer Phase 4 (§2, §9, §12). |
 
 Goal: let an AI agent, at the beamline or on a user's computer, re-reduce
 USAXS / SAXS / WAXS data for a user with changed inputs and hand the result to
@@ -87,13 +88,22 @@ Ready to be called headless:
 - `findProperBlankScan`: the daemon's "nearest preceding blank" rule.
 - `reduction_provenance` → `sasprocess/sasnote` records what was *used*.
 - `REDUCTION_VERSION` stamping tells stale reductions apart.
-- Tune scans: by the time this server is built, the scan viewer
-  (`PLAN-scan-viewer.md`) provides the headless core: `matilda/tiled_client.py`
+- Tune scans: the scan viewer (`PLAN-scan-viewer.md`, Phases 0–3 done
+  2026-12-17) already provides the headless core: `matilda/tiled_client.py`
   (auth-ready Tiled access), `matilda/scan_data.py` (plan registry, search,
   field-selected download, decimation, energy tags) and
-  `matilda/scan_analysis.py` (instrument-matching statistics). Its Phase 4
-  retires `convertTune.py`; `plotData.plotTuneResults` is reworked there for
-  the daemon's `tune_*.jpg` and can render the MCP PNGs.
+  `matilda/scan_analysis.py`:
+  - `signal_stats` / `lineup_success`: centroid, FWHM and the peak test exactly
+    as the tune computes them (apstools `lineup2`);
+  - `peak_metrics` / `verdict_for`: aievaluator's metrics and good / bad
+    verdict, ported unchanged, thresholds in site config
+    (`tune_verdict_*`, read via `VerdictThresholds`);
+  - `summarize(x, y, exit_status)` → `ScanSummary`: all of the above in one
+    call; this is what the MCP scan tools return per scan.
+
+  Still open: scan viewer Phase 4 retires `convertTune.py` and reworks
+  `plotData.plotTuneResults` for the daemon's `tune_*.jpg`; that reworked
+  function will render the MCP PNGs.
 
 **The gap:** the parameter → converter mapping and blank selection live in
 `gui/data_reduction/reduction_worker.py` (`_resolve_blank`, `_process_one`)
@@ -386,19 +396,25 @@ quickly (short connect timeout; `TiledUnavailable` from `tiled_client` maps to
 it in `safe_tool`).
 
 **Decided: Matilda owns tune scans**, including the good/bad check that
-aievaluator's `check_tunes` does today (ported, §15).
+aievaluator's `check_tunes` does today — already ported into
+`scan_analysis` (§15).
 
-**Built on the scan viewer core** (`PLAN-scan-viewer.md`, lands first). No
-Tiled code in `matilda/mcp/`:
+**Built on the scan viewer core** (`PLAN-scan-viewer.md`). No Tiled or
+analysis code in `matilda/mcp/`; the tools only call these:
 
-| Need | Provided by (scan viewer phase) |
-|---|---|
-| Tiled access, auth, throttle, typed errors | `tiled_client.TiledClient` (Phase 1) |
-| Plan registry (tune + find, later line/energy), search, field-selected download, decimation, energy tag | `scan_data` (Phase 1) |
-| Instrument-matching centroid / sigma / FWHM (apstools `SignalStatsCallback`) | `scan_analysis.signal_stats` (Phase 3) |
-| aievaluator `peak_metrics` (peak_x, centroid_com, FWHM, SNR) + `verdict_for` | `scan_analysis` (ported in scan viewer Phase 3, T3.5), thresholds in site config |
-| Overlay / trend PNG, headless | `plotData` tune plotting reworked in scan viewer Phase 4 |
-| Recorded Tiled fixtures | `TestData/tiled/` (scan viewer Phase 0) |
+| Need | Provided by | Status |
+|---|---|---|
+| Tiled access, auth, throttle, typed errors | `tiled_client.TiledClient` | done (Phase 1) |
+| Plan registry (tune + find, later line/energy), search, field-selected download, decimation, energy tag | `scan_data` | done (Phase 1) |
+| Instrument-matching centroid / FWHM / peak test (apstools `lineup2`) | `scan_analysis.signal_stats`, `lineup_success` | done (Phase 3) |
+| aievaluator `peak_metrics` (peak_x, centroid_com, FWHM, SNR) + `verdict_for` | `scan_analysis.peak_metrics`, `verdict_for`; thresholds `VerdictThresholds` from site config | done (Phase 3, T3.5) |
+| Everything per scan in one call | `scan_analysis.summarize` → `ScanSummary` | done (Phase 3) |
+| Overlay / trend PNG, headless | `plotData` tune plotting reworked in scan viewer Phase 4 | **open** |
+| Recorded Tiled fixtures | `TestData/tiled/` | done (Phase 0) |
+
+The GUI's trend segmentation (`plot_panel.trend_points`) is Qt-free but lives
+in `matilda.gui`; move it to `scan_data` (or `scan_analysis`) so the MCP trend
+plot does not import `matilda.gui` (invariant 3).
 
 **Tiled check from the Mac (2026-12-16):** reachable with Matilda's default
 config (`usaxscontrol.xray.aps.anl.gov:8000`, catalog `usaxs_MongoDB`). The
@@ -477,7 +493,7 @@ need Tiled).
 | L2 | `matilda/reduce.py` extraction; GUI worker on top; provenance keys for all front ends | 1–2 days |
 | L3 | Blank metadata reader + compatibility checks; compare function | 1–2 days |
 | L4 | `matilda/mcp/` reduction tools, copy mode, tests; **measure runtimes** (flyscan with Abel auto-smoothing + MC errors, SAXS frame with pyFAI) → batch cap | 2–3 days |
-| L5 | Scan tools on the scan viewer core (metrics, verdict and fixtures already there after scan viewer Phases 0–3): wire `matilda_list_scans` / `matilda_plot_scans`, tests | 1 day |
+| L5 | Scan tools on the scan viewer core (Tiled access, `scan_analysis.summarize`, verdict thresholds and fixtures all in place): wire `matilda_list_scans` / `matilda_plot_scans`, move `trend_points` out of `matilda.gui`, tests. The PNG needs scan viewer Phase 4's `plotData` rework; if L5 comes first, `matilda_list_scans` ships alone | 1 day |
 | L6 | Instructions, both skill drafts (JIL review), `docs/mcp.md`, drift tests | 1–2 days |
 | L7 | AIDA preset + plumbing test (Aida repo); one-env check script | 1 day |
 | L8 | Agent scenarios on JIL's data (JIL picks the problem cases) | ongoing |

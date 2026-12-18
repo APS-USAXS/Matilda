@@ -61,12 +61,27 @@ def test_shim_is_the_one_place_that_names_a_binding():
     assert _binding_imports(_SHIM), "matilda/gui/_qt.py should import the Qt binding"
 
 
+# Headless subpackages held to the same rule as the daemon modules.
+_HEADLESS_SUBPACKAGES = ("instrument",)
+
+
 def _daemon_sources():
-    """Top-level matilda/*.py — the daemon and reduction path, gui/ excluded."""
+    """Top-level matilda/*.py (daemon and reduction path) plus the headless subpackages."""
     pkg_dir = os.path.join(_REPO_ROOT, "matilda")
-    for name in sorted(os.listdir(pkg_dir)):
-        if name.endswith(".py"):
-            yield os.path.join(pkg_dir, name)
+    for sub in ("", *_HEADLESS_SUBPACKAGES):
+        folder = os.path.join(pkg_dir, sub)
+        for name in sorted(os.listdir(folder)):
+            if name.endswith(".py"):
+                yield os.path.join(folder, name)
+
+
+def _absolute_module(path, node):
+    """``node.module`` of an ImportFrom made absolute (``from ..gui import x`` -> matilda.gui)."""
+    if not node.level:
+        return node.module or ""
+    rel = os.path.relpath(os.path.dirname(path), _REPO_ROOT).split(os.sep)   # ['matilda', ...]
+    base = rel[: len(rel) - (node.level - 1)]
+    return ".".join(base + ([node.module] if node.module else []))
 
 
 @pytest.mark.parametrize("path", list(_daemon_sources()),
@@ -91,10 +106,11 @@ def test_daemon_module_does_not_import_qt_or_the_gui_package(path):
     with open(path, encoding="utf-8") as fh:
         tree = ast.parse(fh.read(), filename=path)
     for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.module:
-            assert not node.module.startswith("matilda.gui"), (
+        if isinstance(node, ast.ImportFrom):
+            module = _absolute_module(path, node)
+            assert not module.startswith("matilda.gui"), (
                 f"{os.path.relpath(path, _REPO_ROOT)}:{node.lineno} imports "
-                f"{node.module} — that pulls Qt into the daemon path."
+                f"{module} — that pulls Qt into the daemon path."
             )
         elif isinstance(node, ast.Import):
             for alias in node.names:

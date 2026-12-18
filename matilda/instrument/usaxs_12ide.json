@@ -1,0 +1,69 @@
+{
+  "station": "12-ID-E USAXS",
+  "ca_timeout_s": 5.0,
+  "pvs": {
+    "ring_current":     {"pv": "XFD:srCurrent", "units": "mA", "description": "APS storage ring current"},
+    "und_energy":       {"pv": "S12ID:USID:EnergySetC.VAL", "units": "keV", "description": "Undulator energy setpoint"},
+    "und_harmonic":     {"pv": "S12ID:USID:HarmonicValueC", "units": "", "description": "Undulator harmonic"},
+    "a_shutter_enable": {"pv": "12ida2:AShtr:Enable", "units": "", "description": "A-shutter enable"},
+    "a_shutter_ready":  {"pv": "PA:12ID:STA_A_BEAMREADY_PL.VAL", "units": "", "description": "A-shutter beam ready (auto-opener, canted beamline)"},
+    "wbs_h_center":     {"pv": "12ida2:SL2:hCenter.RBV", "units": "mm", "description": "White-beam slits horizontal center"},
+    "wbs_h_size":       {"pv": "12ida2:SL2:hSize.RBV", "units": "mm", "description": "White-beam slits horizontal size"},
+    "wbs_v_center":     {"pv": "12ida2:SL2:vCenter.RBV", "units": "mm", "description": "White-beam slits vertical center"},
+    "wbs_v_size":       {"pv": "12ida2:SL2:vSize.RBV", "units": "mm", "description": "White-beam slits vertical size"},
+    "mirror_y":         {"pv": "12ida2:table1.Y", "units": "mm", "description": "Mirror table Y (selects the stripe)"},
+    "mono_energy":      {"pv": "12ida2:EnCalc", "units": "keV", "description": "Monochromator energy"},
+    "slit3_top":        {"pv": "12ida2:m37.RBV", "units": "mm", "description": "Slit 3 top blade"},
+    "slit3_bottom":     {"pv": "12ida2:m38.RBV", "units": "mm", "description": "Slit 3 bottom blade"},
+    "slit3_inboard":    {"pv": "12ida2:m39.RBV", "units": "mm", "description": "Slit 3 inboard blade"},
+    "slit3_outboard":   {"pv": "12ida2:m40.RBV", "units": "mm", "description": "Slit 3 outboard blade"},
+    "e_shutter_ready":  {"pv": "PA:12ID:STA_C_BEAMREADY_PL.VAL", "units": "", "description": "E-station (C hutch) shutter beam ready"},
+    "flux_counts":      {"pv": "usxLAX:vsc:c2_cts1.B", "units": "counts/s", "description": "Upstream diamond-window diode"},
+    "sens_num":         {"pv": "12idc:A2sens_num.VAL", "units": "", "description": "Upstream diode SR570 sensitivity number"},
+    "sens_unit":        {"pv": "12idc:A2sens_unit.VAL", "units": "", "description": "Upstream diode SR570 sensitivity unit"},
+    "usaxs_v_center":   {"pv": "usxLAX:m58:c1:m5.RBV", "units": "mm", "description": "USAXS beam-defining slits vertical center"},
+    "usaxs_h_center":   {"pv": "usxLAX:m58:c1:m6.RBV", "units": "mm", "description": "USAXS beam-defining slits horizontal center"},
+    "usaxs_v_size":     {"pv": "usxLAX:m58:c1:m7.RBV", "units": "mm", "description": "USAXS beam-defining slits vertical size"},
+    "usaxs_h_size":     {"pv": "usxLAX:m58:c1:m8.RBV", "units": "mm", "description": "USAXS beam-defining slits horizontal size"},
+    "guard_x_pos":      {"pv": "usxLAX:m58:c0:m7.RBV", "units": "mm", "description": "Guard slits X stage"},
+    "guard_h_size":     {"pv": "usxLAX:GSlit1H:t2.C", "units": "mm", "description": "Guard slits horizontal size"},
+    "guard_v_size":     {"pv": "usxLAX:GSlit1V:t2.C", "units": "mm", "description": "Guard slits vertical size"},
+    "hutch_temp":       {"pv": "usxLAX:adam1:rtd0.VAL", "units": "C", "description": "Hutch temperature"},
+    "beam_in_hutch":    {"pv": "usxLAX:blCalc:userCalc1.VAL", "units": "", "description": "Beam-in-hutch calculation (nonzero = beam present)"}
+  },
+  "sr570": {
+    "num_map": {"0": 1, "1": 2, "2": 5, "3": 10, "4": 20, "5": 50, "6": 100, "7": 200, "8": 500},
+    "unit_map": {"0": ["pA/V", 0.001], "1": ["nA/V", 1.0], "2": ["uA/V", 1000.0], "3": ["mA/V", 1000000.0]},
+    "reference_nA_per_V": 200.0
+  },
+  "rules": {
+    "ring": {"min_current_mA": 1.0},
+    "undulator": {
+      "offset_min_eV": -5.0,
+      "offset_max_eV": 100.0,
+      "harmonic_bands": [
+        {"below_keV": 11.0, "allowed": [1]},
+        {"below_keV": 25.0, "allowed": [3]},
+        {"below_keV": null, "allowed": [3, 5]}
+      ]
+    },
+    "wbs": {
+      "center_max_abs_mm": 0.4,
+      "h_size_min_mm": 0.4, "h_size_max_mm": 0.8,
+      "v_size_min_mm": 0.4, "v_size_max_mm": 0.9
+    },
+    "mirror": {"si_half_width_mm": 3.0, "si_max_keV": 12.0},
+    "slit3": {"min_opening_mm": 2.0},
+    "flux": {"no_beam": 500.0, "low_flux": 5000.0},
+    "usaxs_slits": {
+      "min_size_mm": 0.2, "max_size_mm": 1.7,
+      "saxs_max_mm": 0.5, "usaxs_min_mm": 0.8, "usaxs_max_mm": 1.2
+    },
+    "guard_slits": {
+      "out_of_beam_below_mm": -100.0,
+      "alignment_half_width_mm": 5.0,
+      "collect_min_mm": 12.0, "collect_max_mm": 16.0,
+      "min_size_mm": 1.0, "max_size_mm": 2.0
+    }
+  }
+}

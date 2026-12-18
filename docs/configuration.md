@@ -131,3 +131,7 @@ Per-folder switches stay next to the data, as before:
 * `merge_config.json` turns on USAXS+SAXS merging.
 
 See [operations.md](operations.md).
+
+The instrument checks (`matilda-instrument`) keep their PV names and
+thresholds in a separate definition, with an optional override file
+`~/.matilda/instrument.json`; see [instrument-checks.md](instrument-checks.md).

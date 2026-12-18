@@ -70,6 +70,7 @@ from .convertTune import getTuneResults, TUNE_PLAN_NAMES, NumberOfTunesToShow, N
 from .supportFunctions import findProperBlankScan
 from .hdf5code import find_matching_groups
 from .technique_detector import detect_technique
+from .reduce import CLIENT_DAEMON, provenance_for
 from .plotData import plotUSAXSResults, plotSWAXSResults, plotTuneResults
 from .config import SITE_CONFIG, ensure_config_file, config_path, resolve_image_path
 
@@ -692,7 +693,8 @@ def processFlyscans(ListOfScans, ListOfBlanks, recalculateAllData=False,forceFir
             result = processFlyscan(scan_path, scan_filename,
                                         blankPath=selected_blank_path,
                                         blankFilename=selected_blank_filename,
-                                        recalculateAllData=recalculateAllData)          # recalculateAllData will be True for reprocessing
+                                        recalculateAllData=recalculateAllData,          # recalculateAllData will be True for reprocessing
+                                        provenance_extra=provenance_for(CLIENT_DAEMON))
             results.append(result)
         except Exception as e:
             logging.error(f"Error processing scan {scan_filename}: {e}", exc_info=True)
@@ -747,7 +749,8 @@ def processStepscans(ListOfScans, ListOfBlanks, recalculateAllData=False, forceF
             result = processStepscan(scan_path, scan_filename,
                                         blankPath=selected_blank_path,
                                         blankFilename=selected_blank_filename,
-                                        recalculateAllData=recalculateAllData)          # recalculateAllData will be True for reprocessing
+                                        recalculateAllData=recalculateAllData,          # recalculateAllData will be True for reprocessing
+                                        provenance_extra=provenance_for(CLIENT_DAEMON))
             results.append(result)
         except Exception as e:
             logging.error(f"Error processing scan {scan_filename}: {e}", exc_info=True)
@@ -782,7 +785,8 @@ def processADscans(ListOfScans, ListOfBlanks,recalculateAllData=False,forceFirst
             result = process2Ddata(scan_path, scan_filename,
                                         blankPath=selected_blank_path,
                                         blankFilename=selected_blank_filename,
-                                        recalculateAllData=recalculateAllData)          # recalculateAllData will be True for reprocessing
+                                        recalculateAllData=recalculateAllData,          # recalculateAllData will be True for reprocessing
+                                        provenance_extra=provenance_for(CLIENT_DAEMON))
             results.append(result)
         except Exception as e:
             logging.error(f"Error processing AD scan {scan_filename}: {e}", exc_info=True)

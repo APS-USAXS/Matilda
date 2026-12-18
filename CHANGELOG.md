@@ -7,6 +7,21 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Changed — one reduction entry point; who reduced a file is recorded (2026-12-18)
+
+- `matilda/reduce.py`: `reduce_file`, `resolve_blank`, `check_parameters`,
+  `capture_warnings` and `REDUCTION_PARAMETERS` (the single table of
+  parameter names, defaults, units and allowed values), moved out of the
+  GUI worker so headless code (the MCP server) can use them. The GUI worker
+  is now a thin Qt shell over it. Defaults are unchanged; a test checks that
+  `reduce_file` gives bit-identical intensities to the converter.
+- New `sasprocess/sasnote` keys (additive): `reduction_client`
+  (`matilda-daemon` / `matilda-gui` / `matilda-mcp` / `matilda-cli`),
+  `agent_reduced` (1 when an AI agent reduced the file) and
+  `reduction_note`. The daemon and the GUI write them from now on. The
+  converters take a `provenance_extra` argument for this.
+- Reduced numbers do not change (`REDUCTION_VERSION` unchanged).
+
 ### Added — MCP server, first slice (2026-12-18)
 
 - `matilda-mcp` (`matilda/mcp/`, extra `matilda[mcp]`, mcp 1.x): stdio MCP

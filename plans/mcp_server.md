@@ -620,3 +620,23 @@ Next: L2 (`matilda/reduce.py` extraction + provenance keys), L3 (blank
 metadata + compare), L4 (reduction tools in copy mode, runtime measurement),
 then the `matilda-usage` / `usaxs-rereduction` skills (L6) and the AIDA
 preset (L7).
+
+**2026-12-18 — L2 done: `matilda/reduce.py` and the who-and-why provenance.**
+
+- `reduce.py`: `REDUCTION_PARAMETERS` (GUI parameter names; defaults equal
+  to the converters' own, checked by a test against their signatures),
+  `converter_kwargs` (lenient, GUI), `check_parameters` (strict, MCP),
+  `resolve_blank` (the worker's logic, unchanged), `reduce_file`,
+  `provenance_for`, `capture_warnings`.
+- Converters: optional `provenance_extra`, merged into the provenance of a
+  calibrated result (one line each). Daemon passes `matilda-daemon`, GUI
+  worker `matilda-gui`; the MCP server will pass `matilda-mcp` + note.
+- GUI worker 258 → 141 lines, a Qt shell over `reduce.py`; new offscreen
+  test runs it end to end (auto blank, provenance).
+- Parity: `reduce_file` with defaults gives bit-identical I(Q) to calling
+  `processFlyscan` directly. Daemon provenance tested through
+  `processFlyscans`. `docs/architecture.md` lists the new keys.
+- Not done here: `mcp_client`, `source_file`, `previous_*` are written by the
+  MCP reduce tool (L4) through `extra_provenance`.
+
+Next: L3 (blank metadata + compatibility, compare function), then L4.

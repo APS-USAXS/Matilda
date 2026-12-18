@@ -79,7 +79,8 @@ def processFlyscan(path, filename, blankPath=None, blankFilename=None, recalcula
                     use_mu=False, mu=None, per_gram=False, density=None,
                     transmission_override=None, qmin_override=None,
                     desmear_method='abel', gp_length_scale=0.5, gp_kernel='matern32',
-                    abel_auto_smooth=True, abel_smooth_w=0.05, abel_num_mc=20):
+                    abel_auto_smooth=True, abel_smooth_w=0.05, abel_num_mc=20,
+                    provenance_extra=None):
     """Reduce a single USAXS flyscan HDF5 file to calibrated 1-D I(Q).
 
     Results are cached inside the original HDF5 file as NXcanSAS groups so
@@ -112,6 +113,11 @@ def processFlyscan(path, filename, blankPath=None, blankFilename=None, recalcula
         Threshold for Q-minimum selection after blank subtraction.  Default 1.05.
     thickness_override : float or None, optional
         When not None, use this value (mm) instead of the HDF5 thickness.
+    provenance_extra : dict or None, optional
+        Extra provenance keys merged into ``sasprocess/sasnote`` when a
+        calibrated result is written: who reduced it and why
+        (``reduction_client``, ``agent_reduced``, ``reduction_note``, ...;
+        see ``matilda.reduce.provenance_for``). None writes no extra keys.
 
     Returns
     -------
@@ -199,6 +205,7 @@ def processFlyscan(path, filename, blankPath=None, blankFilename=None, recalcula
                         qmin_override=qmin_override, minQMinFindRatio=minQMinFindRatio,
                         use_mu=use_mu, mu=mu, per_gram=per_gram, density=density,
                         desmear_info=desmear_info, num_points=num_points)
+                    Sample["provenance"].update(provenance_extra or {})
                 else:
                     logging.warning(f"Not enough data points in SMR_Qvec ({len(SMR_Qvec)}) to proceed with desmearing or rebinning. "
                                     "Skipping desmearing and rebinning steps. ")

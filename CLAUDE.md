@@ -50,6 +50,7 @@ matilda.py  ── polling loop (5 s sleep between cycles)
 |---|---|
 | `matilda/matilda.py` | Orchestrator; `main()` is the console-script entry point |
 | `matilda/convert*.py` | Per-technique reduction to I(Q) |
+| `matilda/reduce.py` | One entry point for all front ends (GUI worker, MCP, daemon provenance): `reduce_file`, `resolve_blank`, `REDUCTION_PARAMETERS` (names, defaults, units, choices), `provenance_for` (who/why sasnote keys) |
 | `matilda/desmearing*.py` | Slit desmearing (USAXS) |
 | `matilda/hdf5code.py` | All NXcanSAS HDF5 read/write |
 | `matilda/readfromtiled.py` | Tiled queries (daemon) |

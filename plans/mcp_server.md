@@ -1,6 +1,7 @@
 # Matilda MCP server — re-reduction and tune scans for AI agents
 
-Status: **plan only.** Nothing here is implemented.
+Status: **in progress** on branch `feature/mcp-server`. Slice 1 (read-only instrument
+and scan tools) done 2026-12-18; re-reduction tools next. Progress: §16.
 
 | Date | Change |
 |---|---|
@@ -9,6 +10,7 @@ Status: **plan only.** Nothing here is implemented.
 | 2026-12-16 | Tune tools decided for Matilda, aievaluator to be retired over time (§9, §15); routine re-reduction reasons (§0, §8); blank discussion deferred (§14); Tiled verified reachable from the Mac (§9). |
 | 2026-12-17 | Aligned with the scan viewer (`PLAN-scan-viewer.md`), which lands first. Tune tools now sit on its headless core (`tiled_client`, `scan_data`, `scan_analysis`), not on `convertTune` / `readfromtiled`; tools renamed to generic scan tools; fixtures shared (§2, §9, §11, §12). |
 | 2026-12-17 | Scan viewer Phases 0–3 are done: `scan_analysis` exists, with aievaluator's metrics and verdict already ported. Plan now builds on it as-is (`summarize` → `ScanSummary`, `VerdictThresholds`); only the headless PNG still waits on scan viewer Phase 4 (§2, §9, §12). |
+| 2026-12-18 | Instrument checks landed (`matilda.instrument`, PR #40). Slice 1 built: `matilda_instrument_status`, `matilda_fitness_report`, `matilda_list_scans`, `_mcp_common.py`; order changed so JIL can test early (§16). |
 
 Goal: let an AI agent, at the beamline or on a user's computer, re-reduce
 USAXS / SAXS / WAXS data for a user with changed inputs and hand the result to
@@ -580,3 +582,41 @@ groups `instrument-status` / `instrument-staff` move to the Matilda preset.
 Once Matilda covers what is kept: deprecate `aievaluator-mcp`, point the AIDA
 preset at Matilda, archive the repo. Matilda's tool count then argues for the
 dispatcher (§4).
+
+---
+
+## 16. Progress
+
+**2026-12-18 — slice 1: read-only instrument and scan tools** (branch
+`feature/mcp-server`).
+
+Order changed from §12: the tools whose core already existed come first, so
+JIL can test the server while the reduction work (L2–L4) proceeds.
+
+- `matilda/mcp/`: `server.py` (FastMCP, the only SDK import, `INSTRUCTIONS`),
+  `tools.py` (plain functions, `TOOL_GROUPS`), `_mcp_common.py`.
+- Tools: `matilda_instrument_status`, `matilda_fitness_report` (on
+  `matilda.instrument`, plans/instrument_checks.md §6) and
+  `matilda_list_scans` (on `instrument.tunes.tune_verdicts`, with the
+  energy-change warning). `matilda_plot_scans` still waits on scan viewer
+  Phase 4.
+- `pyproject.toml`: `[mcp]` extra (`mcp>=1.0.0,<2.0`), `matilda-mcp` script.
+- Tests `tests/test_mcp.py`: frozen tool groups, FastMCP registration and a
+  call through the SDK, error codes, list_scans on the Tiled fixtures,
+  `_mcp_common` (safe_tool, PathPolicy, the mcp-2.x hint), and the drift
+  guard (every tool in `INSTRUCTIONS`; skills name only existing tools). SDK
+  tests skip without `mcp` (checked with the import blocked); the headless
+  guard covers `matilda/mcp/`.
+- Verified live over stdio with an MCP client: energy check and today's
+  tune scans from the Mac (CA gateway + Tiled).
+- `docs/mcp.md` (client setup), CLAUDE.md, CHANGELOG.
+
+Deviation from §7 / L1: `_mcp_common.py` was written in Matilda first
+(generic, no package names) instead of landing in pyIrena first. Moving the
+source of truth to pyIrena, with the generalized sync script, is a pyIrena
+change still to do.
+
+Next: L2 (`matilda/reduce.py` extraction + provenance keys), L3 (blank
+metadata + compare), L4 (reduction tools in copy mode, runtime measurement),
+then the `matilda-usage` / `usaxs-rereduction` skills (L6) and the AIDA
+preset (L7).

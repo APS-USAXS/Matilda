@@ -85,6 +85,14 @@ gui = [
 epics = [
     "pyepics",
 ]
+# Install with: pip install matilda[mcp]
+# MCP server for AI agents (matilda-mcp).  Upper bound, same pin and reason as
+# pyirena[mcp] and bernardyn[mcp]: mcp 2.0 removed mcp.server.fastmcp, which
+# all three servers are built on; a shared environment must not resolve 2.x.
+# Migrate all servers together (plans/mcp_server.md §7).
+mcp = [
+    "mcp>=1.0.0,<2.0",
+]
 # Install with: pip install matilda[dev]
 dev = [
     "pytest",
@@ -112,6 +120,9 @@ matilda = "matilda.matilda:main"
 # Instrument checks (beam, energy, flux, fitness report, tune verdicts);
 # Channel Access needs pip install matilda[epics]:
 matilda-instrument = "matilda.instrument.cli:main"
+
+# MCP server for AI agents (stdio); requires pip install matilda[mcp]:
+matilda-mcp = "matilda.mcp.server:main"
 
 # GUI tool entry points (require pip install matilda[gui]):
 matilda-sample-plates = "matilda.gui.sample_plate_setup:run_sample_plate_setup"

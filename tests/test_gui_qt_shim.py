@@ -62,7 +62,7 @@ def test_shim_is_the_one_place_that_names_a_binding():
 
 
 # Headless subpackages held to the same rule as the daemon modules.
-_HEADLESS_SUBPACKAGES = ("instrument",)
+_HEADLESS_SUBPACKAGES = ("instrument", "mcp")
 
 
 def _daemon_sources():

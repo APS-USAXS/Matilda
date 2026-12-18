@@ -7,6 +7,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added — MCP server, first slice (2026-12-18)
+
+- `matilda-mcp` (`matilda/mcp/`, extra `matilda[mcp]`, mcp 1.x): stdio MCP
+  server for AI agents with the read-only tools `matilda_instrument_status`,
+  `matilda_fitness_report` and `matilda_list_scans`. Failures come back as
+  `{"error", "code", "suggestion"}`. Re-reduction tools follow.
+- `matilda/mcp/_mcp_common.py`: guarded SDK import, structured errors,
+  path confinement and image helpers, written to be shared byte-identical
+  with the pyIrena and Bernardyn servers.
+- `docs/mcp.md`: client setup (Claude Code, Claude Desktop) and tool list.
+
 ### Added — Instrument checks, ported from aievaluator (2026-12-18)
 
 - `matilda/instrument/`: read-only EPICS checks of the 12-ID-E instrument —

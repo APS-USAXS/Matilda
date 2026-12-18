@@ -8,8 +8,8 @@ follows the conventions of `pyirena-mcp` and `bernardyn-mcp`: `matilda_`
 tool prefix, stdout for the protocol, logging on stderr, failures returned
 as `{"error", "code", "suggestion"}`. Design: [`plans/mcp_server.md`](../plans/mcp_server.md).
 
-**Status:** all nine planned tools work. Still to come: the agent skills
-for re-reduction and AIDA's Matilda preset.
+**Status:** all nine planned tools work; agent skills ship with the
+package; AIDA configures the server with `aida mcp add-matilda`.
 
 ## Install
 
@@ -20,6 +20,15 @@ which matilda-mcp                 # the path to put in the client configuration
 ```
 
 ## Connect a client
+
+**AIDA**: one command finds `matilda-mcp`, sets the Channel Access gateway
+and the data root, asks you before every `matilda_reduce`, and installs the
+skills (see AIDA's guide *Matilda and AIDA*):
+
+```bash
+aida mcp add-matilda --epics-addr "10.54.122.102:16661 10.54.122.63:16661" \
+                     --data-root /path/to/USAXS_data
+```
 
 **Claude Code** (VS Code extension or terminal): a `.mcp.json` in the
 project folder, or in your user configuration:
@@ -117,8 +126,10 @@ context) ship inside the package, in [`matilda/skills/`](../matilda/skills/):
 
 They are package data, so a normal `pip install` has them too:
 `python -c "import matilda, os; print(os.path.join(os.path.dirname(matilda.__file__), 'skills'))"`
-prints the folder. AIDA's Matilda preset will install them into
-`~/.aida/skills/` (planned).
+prints the folder. `aida mcp add-matilda` installs `matilda-usage` and
+`usaxs-rereduction` into `~/.aida/skills/` (never overwriting a copy you
+edited); `usaxs-instrument` follows when aievaluator, which installs a
+skill of the same name, is retired.
 
 ## Development
 

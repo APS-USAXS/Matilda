@@ -1,7 +1,7 @@
 # Matilda MCP server — re-reduction and tune scans for AI agents
 
-Status: **in progress** on branch `feature/mcp-server`. All nine tools work and the
-skills are written (L2–L6 done 2026-12-18); the AIDA preset (L7) next. Progress: §16.
+Status: **in progress** on branch `feature/mcp-server`. L1–L7 done 2026-12-18
+(L1 partly: `_mcp_common.py` not yet in pyIrena); merge with the version bump next. Progress: §16.
 
 | Date | Change |
 |---|---|
@@ -744,3 +744,31 @@ are in `sasnote`).
 Next: L7 (AIDA preset in the Aida repo: find `matilda-mcp`, CA env, data
 root, `confirm_tools`, skills from the package path), then merge with the
 version bump to 0.4.0.
+
+**2026-12-18 — L7 done: AIDA preset** (Aida repo, branch
+`feature/matilda-preset`, commit e375252, not merged).
+
+- `aida.mcp.matilda_setup`: `find_matilda_mcp`, `matilda_version`,
+  `find_matilda_skills_dir` (asks the server's interpreter for the
+  installed `matilda` package's `skills/`, so editable and wheel installs
+  both work), `matilda_server_config` (PATH snapshot, EPICS CA env,
+  `MATILDA_DATA_ROOT` / `MATILDA_OUTPUT_ROOT`, groups `matilda` +
+  `pyirena-analysis` + `instrument-status`, `confirm_tools =
+  matilda_reduce`, skills `matilda-usage` + `usaxs-rereduction`).
+- CLI `aida mcp add-matilda` / `find-matilda`; no GUI button yet (as
+  aievaluator).
+- Aida tests: 8 preset tests (incl. the real skills probe in a fake env)
+  and 5 CLI tests; full non-GUI suite 1975 passed; ruff + format clean;
+  docs (`guides/matilda.md`, index, MCP reference, CHANGELOG) build with
+  `-W` (pinned sphinx 9.2.0 needs Python 3.13).
+- Checked against this machine: `aida mcp find-matilda` finds
+  `/opt/miniconda3/envs/matilda/bin/matilda-mcp` (Matilda 0.3.0) and the
+  skills folder in the package.
+- The plumbing plan item L7 also listed a "one-env check script"; not done
+  (a pyIrena-side script, together with moving `_mcp_common.py` there).
+
+Before merge: bump Matilda to 0.4.0 (JIL: at merge), merge
+`feature/mcp-server` (Matilda) and `feature/matilda-preset` (Aida).
+Open afterwards: JIL's review of `usaxs-rereduction.md`; L8 agent scenarios;
+`_mcp_common.py` → pyIrena + sync script; GUI "Add Matilda…" button in AIDA;
+`matilda_plot_scans` (after scan viewer Phase 4); beamline B1–B5.

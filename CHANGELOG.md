@@ -18,6 +18,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   with the pyIrena and Bernardyn servers.
 - `docs/mcp.md`: client setup (Claude Code, Claude Desktop) and tool list.
 
+### Fixed — instrument checks hung without Channel Access (2026-12-18)
+
+- `EpicsIO.read_many` now connects to all PVs at once with one shared
+  deadline, and the checks use it. Without a CA route the full fitness
+  report took 28 × 5 s (inherited from aievaluator) and timed out in AIDA
+  (60 s tool limit); it now returns `unreachable` in about 5 s.
+
 ### Added — Instrument checks, ported from aievaluator (2026-12-18)
 
 - `matilda/instrument/`: read-only EPICS checks of the 12-ID-E instrument —

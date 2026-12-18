@@ -114,8 +114,17 @@ def pv_keys_for(components: Sequence[Component]) -> list[str]:
 
 def collect(io: Any, definition: InstrumentDefinition,
             keys: Sequence[str]) -> dict[str, dict]:
-    """Read the PVs behind ``keys``; returns ``{key: PvReading}``."""
-    return {k: io.read(definition.pv(k), timeout=definition.ca_timeout_s) for k in keys}
+    """Read the PVs behind ``keys``; returns ``{key: PvReading}``.
+
+    Uses ``io.read_many`` when the reader has it (``EpicsIO`` does: all PVs
+    connect in parallel, so unreachable IOCs cost one timeout, not one per PV).
+    """
+    pvs = [definition.pv(k) for k in keys]
+    if hasattr(io, "read_many"):
+        readings = io.read_many(pvs, timeout=definition.ca_timeout_s)
+    else:
+        readings = [io.read(pv, timeout=definition.ca_timeout_s) for pv in pvs]
+    return dict(zip(keys, readings, strict=True))
 
 
 def evaluate(readings: Mapping[str, Mapping], definition: InstrumentDefinition,

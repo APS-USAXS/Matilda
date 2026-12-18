@@ -1,7 +1,8 @@
 """EPICS Channel Access reads for the instrument checks.
 
-Ported unchanged from aievaluator (``aievaluator/epics_io.py``); only the
-docstrings and the install hint differ.
+Ported from aievaluator (``aievaluator/epics_io.py``). Changes: the install
+hint, and :meth:`EpicsIO.read_many` connects to all PVs at once with one
+shared deadline (aievaluator waited for each PV in turn, see there).
 
 ``pyepics`` (and its ``libca`` shared library) is imported lazily, on first
 use of :class:`EpicsIO`, so the definition loader, the pure rule functions,
@@ -24,6 +25,7 @@ from __future__ import annotations
 import logging
 import math
 import os
+import time
 from typing import Any, TypedDict
 
 logger = logging.getLogger(__name__)
@@ -35,6 +37,10 @@ _EPICS_IMPORT_ERROR = (
 
 _epics_module = None
 _logged_ca_env = False
+
+# Shortest connection wait read_many gives a PV once the shared deadline has
+# passed: enough to pick up a connection that completed meanwhile.
+_MIN_CONNECT_WAIT_S = 0.01
 
 # pyepics field-type names (``PV.type``) for CHAR channels, bare and with the
 # time_/ctrl_ prefixes pyepics uses depending on how the channel was requested.
@@ -211,10 +217,19 @@ class EpicsIO:
     def read(self, pv_name: str, timeout: float | None = None) -> PvReading:
         """Read a single PV."""
         timeout = self.timeout if timeout is None else timeout
+        return self._read(pv_name, None, timeout, timeout)
+
+    def _read(self, pv_name: str, pv: Any, connect_timeout: float, timeout: float) -> PvReading:
+        """Read one PV; ``pv`` is an already created ``epics.PV`` or None.
+
+        ``connect_timeout`` is how long to wait for the connection (what is
+        left of a shared deadline in :meth:`read_many`); ``timeout`` is the
+        configured value, used for the get and in messages.
+        """
         result = _empty_reading(pv_name)
         try:
-            pv = self._get_pv(pv_name)
-            connected = pv.wait_for_connection(timeout=timeout)
+            pv = pv if pv is not None else self._get_pv(pv_name)
+            connected = pv.wait_for_connection(timeout=connect_timeout)
             if not connected:
                 result["error"] = f"Could not connect to PV '{pv_name}' within {timeout}s"
                 return result
@@ -239,8 +254,27 @@ class EpicsIO:
         return result
 
     def read_many(self, pv_names: list[str], timeout: float | None = None) -> list[PvReading]:
-        """Read multiple PVs, in order."""
-        return [self.read(name.strip(), timeout=timeout) for name in pv_names]
+        """Read multiple PVs, in order, connecting to all of them at once.
+
+        Every channel is created before any is waited on, so Channel Access
+        searches for them in parallel, and all connection waits share one
+        deadline of ``timeout``. Unreachable IOCs therefore cost ``timeout``
+        once, not once per PV: aievaluator waited for each PV in turn, so a
+        full fitness report without a CA route took 28 × 5 s and outlived an
+        MCP client's 60 s tool timeout.
+        """
+        timeout = self.timeout if timeout is None else timeout
+        names = [name.strip() for name in pv_names]
+        channels: dict[str, Any] = {}
+        for name in names:
+            try:
+                channels[name] = self._get_pv(name)
+            except Exception:  # noqa: BLE001 - _read() reports it for this PV
+                channels[name] = None
+        deadline = time.monotonic() + timeout
+        return [self._read(name, channels[name],
+                           max(deadline - time.monotonic(), _MIN_CONNECT_WAIT_S), timeout)
+                for name in names]
 
     def close(self) -> None:
         """Disconnect and drop every cached PV connection."""

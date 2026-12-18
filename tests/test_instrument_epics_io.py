@@ -212,3 +212,33 @@ def test_missing_pyepics_gives_an_install_hint_not_an_exception(monkeypatch):
     reading = EpicsIO(timeout=0.1).read("XFD:srCurrent")
     assert reading["connected"] is False
     assert "matilda[epics]" in reading["error"]
+
+
+def test_read_many_shares_one_deadline_for_unreachable_pvs(monkeypatch):
+    """Unreachable IOCs cost one timeout in total, not one per PV.
+
+    aievaluator waited for each PV in turn: the 28-PV fitness report without a
+    Channel Access route took 140 s and outlived AIDA's 60 s tool timeout.
+    """
+    import time
+
+    class _Unreachable(_FakePv):
+        def wait_for_connection(self, timeout=None):
+            time.sleep(timeout)
+            return False
+
+    io = EpicsIO(timeout=0.2)
+    monkeypatch.setattr(io, "_get_pv", lambda name: _Unreachable(None))
+    start = time.monotonic()
+    readings = io.read_many([f"TEST:pv{i}" for i in range(10)])
+    elapsed = time.monotonic() - start
+    assert elapsed < 0.8, f"took {elapsed:.2f}s; serial waits would take 2.0s"
+    assert all(not r["connected"] for r in readings)
+    assert all("within 0.2s" in r["error"] for r in readings)
+
+
+def test_read_many_keeps_order_and_values(monkeypatch):
+    values = {"A": np.float64(1.5), "B": np.int32(2)}
+    io = EpicsIO(timeout=1.0)
+    monkeypatch.setattr(io, "_get_pv", lambda name: _FakePv(values[name]))
+    assert [r["value"] for r in io.read_many(["B", " A "])] == [2, 1.5]

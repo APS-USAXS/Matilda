@@ -21,6 +21,7 @@ matilda                       # the polling daemon (beamline only)
 matilda-gui                   # interactive data reduction
 matilda-sample-plates         # sample-plate position editor
 matilda-scans                 # scan viewer: tune/find scans from Tiled (staff)
+matilda-instrument doctor     # instrument checks (needs .[epics]): check / fitness / tunes / doctor
 ```
 
 `tests/manual_test.py` is a hand-run integration script with hardcoded local
@@ -54,6 +55,7 @@ matilda.py  ── polling loop (5 s sleep between cycles)
 | `matilda/tiled_client.py` | Auth-ready, throttled Tiled client (scan viewer; later daemon, MCP) |
 | `matilda/scan_data.py` | 1-D scans (tune/find) from Tiled: registry, search, download, decimation |
 | `matilda/scan_analysis.py` | Peak stats: instrument centroid (apstools `lineup2`), aievaluator verdict |
+| `matilda/instrument/` | Read-only EPICS instrument checks (ex-aievaluator): component registry (`status.py`), pure rules (`rules.py`), JSON definition + override, Markdown report, `matilda-instrument` CLI. Headless; pyepics lazy (`[epics]` extra) |
 | `matilda/config.py` | Site config `~/.matilda/config.json` (defaults = beamline values) |
 | `matilda/supportFunctions.py` | Shared helpers; re-exports HDF5 helpers (`F401` allowed) |
 | `matilda/supportNikaFunctions.py` | Nika-derived 2-D routines |
@@ -136,6 +138,7 @@ is the end-to-end guard — keep it passing. Tests must not need Tiled or a disp
 | Looking for open work | `TODO.md` (open items), `PLAN.md` (design history / notes) |
 | Working on the scan viewer / tune scans | `docs/scan-viewer.md` (user guide), `PLAN-scan-viewer.md` (design + task list), `TestData/tiled/` fixtures, `scripts/record_tiled_fixtures.py` |
 | Working on the MCP server | `plans/mcp_server.md` |
+| Working on instrument checks | `docs/instrument-checks.md` (user guide, CA setup), `plans/instrument_checks.md` (design, decisions D1–D8) |
 
 `ControlData/`, `TestData/` and `IgorExample/` are fixtures and references, not
 shipped code; `CodeFragments`, `IgorExample` and `docs` are excluded from ruff.

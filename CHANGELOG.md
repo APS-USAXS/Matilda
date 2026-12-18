@@ -5,6 +5,32 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [Unreleased]
+
+### Added — Instrument checks, ported from aievaluator (2026-12-18)
+
+- `matilda/instrument/`: read-only EPICS checks of the 12-ID-E instrument —
+  ring, undulator (offset from mono, harmonic), A/E shutters, white-beam
+  slits, mirror stripe, mono, slit 3, upstream flux, USAXS and guard slits,
+  hutch. One component registry; the beam / energy / flux checks are
+  subsets of the fitness report. Results are `Finding`s with their own
+  limits, overall `ok` / `problem` / `unreachable`.
+- `matilda-instrument` (also `python -m matilda.instrument`): `check`,
+  `fitness` (Markdown on stdout), `tunes` (verdicts via `scan_analysis`),
+  `doctor`. New extra `matilda[epics]` (pyepics); the daemon does not need it.
+- PV names and all thresholds in `matilda/instrument/usaxs_12ide.json`;
+  local changes in an override file `~/.matilda/instrument.json` holding
+  only the differences.
+- Differences from aievaluator: undulator offset window −5…+100 eV for every
+  check; guard slits out of beam / at alignment and the hutch items are
+  `info`; an unreachable IOC is `unreachable`, never a beam fault; no
+  Obsidian writing and no generic PV reads (use `epics-mcp`). Same verdicts
+  as aievaluator on the live instrument, checked side by side 2026-12-18.
+- `docs/instrument-checks.md`, including Channel Access setup for a laptop
+  through the CA gateway.
+- `tests/test_gui_qt_shim.py` now also guards `matilda/instrument/` and
+  resolves relative imports.
+
 ## [0.3.0] — 2026-12-17
 
 ### Added — Scan Viewer peak analysis (2026-12-17)

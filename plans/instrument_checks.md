@@ -1,8 +1,9 @@
 # Porting aievaluator's instrument checks into Matilda
 
-Status: **proposal** (2026-12-18). Nothing implemented. Comes before the MCP
-server (`plans/mcp_server.md`), whose instrument tool group is designed on top
-of this (§6).
+Status: **I1–I4 implemented** on branch `feature/instrument-checks`
+(2026-12-18); I5 partly (user guide done, aievaluator knowledge docs not yet
+moved). Comes before the MCP server (`plans/mcp_server.md`), whose instrument
+tool group is designed on top of this (§6). Progress notes: §9.
 
 | Date | Change |
 |---|---|
@@ -269,3 +270,45 @@ Still open (the proposal's default applies if nothing is said):
 | D4 | Mirror stripe: \|Y\| < 3 mm Si (≤ 12 keV), Y > 3 mm Pt, Y < −3 mm Rh, both "higher energies" — correct? | port as is |
 | D6 | Flux thresholds stay placeholders for now? (Calibrating per energy from history is a possible later feature.) | keep 500 / 5000 |
 | D8 | Anything in aievaluator's `PLAN.md` wish list (e.g. HTTP transport) worth carrying over? | nothing |
+| D9 | Live check 2026-12-18 flagged slit 3 at H 1.3 × V 1.4 mm (limit ≥ 2 × 2) and guard-slit X at 16.14 mm (data collection 12–16 mm). Real problems, or limits to widen in the definition? | keep aievaluator's limits |
+
+---
+
+## 9. Progress
+
+**2026-12-18 — I1–I4 done** (branch `feature/instrument-checks`).
+
+- `matilda/instrument/`: `epics_io.py` (ported unchanged), `definition.py` +
+  `usaxs_12ide.json`, `findings.py`, `rules.py`, `status.py`, `report.py`,
+  `tunes.py`, `cli.py`, `__main__.py`. `pyproject.toml`: `[epics]` extra,
+  `matilda-instrument` script, JSON as package data.
+- Tests: `tests/test_instrument.py` (definition and override merge, every
+  rule's branches, groups, unreachable ≠ problem, report, CLI exit codes,
+  doctor, tune verdicts on the recorded Tiled fixtures) and
+  `tests/test_instrument_epics_io.py` (aievaluator's tests, ported). They need
+  neither pyepics nor an IOC, so they run in CI. `test_gui_qt_shim.py` now
+  also guards `matilda/instrument/` and resolves relative imports (checked by
+  planting a violation). Full suite 456 passed, ruff clean.
+- Docs: `docs/instrument-checks.md`, CLAUDE.md map, configuration.md
+  pointer, CHANGELOG.
+- **C2 done early, on the Mac.** Channel Access works from the Mac through
+  the gateway `10.54.122.102:16661` (the backup `10.54.122.63:16661` did not
+  answer that day). `matilda-instrument fitness` and `aievaluator fitness
+  --dry-run` on the same live state gave identical verdicts on all 12
+  components (4 problems: slit 3, E-shutter closed, flux near zero, guard X
+  16.14 mm). Neither D1 nor D2 applied to that state.
+
+As-built deviations from §3:
+
+- Groups (`beam`, `energy`, `flux`, `all`) live in code next to the
+  registry (`status.GROUPS`), not in the JSON: they are structure tied to
+  the rule functions, not site values.
+- `tunes.py` added as a core function (`tune_verdicts`) rather than CLI-only
+  code, so the MCP server can reuse it.
+- `check()` without pyepics does not raise: every finding is `unreadable`
+  with the install hint, overall `unreachable`.
+- D3, D4, D6, D8: proposal defaults applied (hutch `info`, mirror mapping as
+  is, flux thresholds kept, nothing carried over).
+
+Left: I5 (move `usaxs-instrument.md` and the `instructions/` PV references
+into Matilda), D9, then the beamline steps C1, C3, C4.

@@ -78,6 +78,13 @@ gui = [
     "pyqtgraph>=0.13.7",
     "pyepics",
 ]
+# Install with: pip install matilda[epics]
+# Channel Access reads for the instrument checks (matilda-instrument,
+# matilda.instrument).  Kept out of core so the daemon / server install needs
+# no libca; pyepics' libca is most reliable from conda-forge.
+epics = [
+    "pyepics",
+]
 # Install with: pip install matilda[dev]
 dev = [
     "pytest",
@@ -102,6 +109,10 @@ all = [
 # (or rely on the 'matilda' console script after pip install).
 matilda = "matilda.matilda:main"
 
+# Instrument checks (beam, energy, flux, fitness report, tune verdicts);
+# Channel Access needs pip install matilda[epics]:
+matilda-instrument = "matilda.instrument.cli:main"
+
 # GUI tool entry points (require pip install matilda[gui]):
 matilda-sample-plates = "matilda.gui.sample_plate_setup:run_sample_plate_setup"
 matilda-gui = "matilda.gui.data_reduction:main"
@@ -116,7 +127,7 @@ namespaces = false
 [tool.setuptools.package-data]
 # The application icon is loaded by matilda/gui/icon.py through a filesystem
 # path, so it has to land next to the module in the wheel.
-matilda = ["gui/resources/*.png"]
+matilda = ["gui/resources/*.png", "instrument/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

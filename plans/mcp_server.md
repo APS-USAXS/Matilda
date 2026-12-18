@@ -1,6 +1,7 @@
 # Matilda MCP server — re-reduction and tune scans for AI agents
 
-Status: **plan only.** Nothing here is implemented.
+Status: **in progress** on branch `feature/mcp-server`. L1–L7 done 2026-12-18
+(L1 partly: `_mcp_common.py` not yet in pyIrena); merge with the version bump next. Progress: §16.
 
 | Date | Change |
 |---|---|
@@ -9,6 +10,7 @@ Status: **plan only.** Nothing here is implemented.
 | 2026-12-16 | Tune tools decided for Matilda, aievaluator to be retired over time (§9, §15); routine re-reduction reasons (§0, §8); blank discussion deferred (§14); Tiled verified reachable from the Mac (§9). |
 | 2026-12-17 | Aligned with the scan viewer (`PLAN-scan-viewer.md`), which lands first. Tune tools now sit on its headless core (`tiled_client`, `scan_data`, `scan_analysis`), not on `convertTune` / `readfromtiled`; tools renamed to generic scan tools; fixtures shared (§2, §9, §11, §12). |
 | 2026-12-17 | Scan viewer Phases 0–3 are done: `scan_analysis` exists, with aievaluator's metrics and verdict already ported. Plan now builds on it as-is (`summarize` → `ScanSummary`, `VerdictThresholds`); only the headless PNG still waits on scan viewer Phase 4 (§2, §9, §12). |
+| 2026-12-18 | Instrument checks landed (`matilda.instrument`, PR #40). Slice 1 built: `matilda_instrument_status`, `matilda_fitness_report`, `matilda_list_scans`, `_mcp_common.py`; order changed so JIL can test early (§16). |
 
 Goal: let an AI agent, at the beamline or on a user's computer, re-reduce
 USAXS / SAXS / WAXS data for a user with changed inputs and hand the result to
@@ -580,3 +582,193 @@ groups `instrument-status` / `instrument-staff` move to the Matilda preset.
 Once Matilda covers what is kept: deprecate `aievaluator-mcp`, point the AIDA
 preset at Matilda, archive the repo. Matilda's tool count then argues for the
 dispatcher (§4).
+
+---
+
+## 16. Progress
+
+**2026-12-18 — slice 1: read-only instrument and scan tools** (branch
+`feature/mcp-server`).
+
+Order changed from §12: the tools whose core already existed come first, so
+JIL can test the server while the reduction work (L2–L4) proceeds.
+
+- `matilda/mcp/`: `server.py` (FastMCP, the only SDK import, `INSTRUCTIONS`),
+  `tools.py` (plain functions, `TOOL_GROUPS`), `_mcp_common.py`.
+- Tools: `matilda_instrument_status`, `matilda_fitness_report` (on
+  `matilda.instrument`, plans/instrument_checks.md §6) and
+  `matilda_list_scans` (on `instrument.tunes.tune_verdicts`, with the
+  energy-change warning). `matilda_plot_scans` still waits on scan viewer
+  Phase 4.
+- `pyproject.toml`: `[mcp]` extra (`mcp>=1.0.0,<2.0`), `matilda-mcp` script.
+- Tests `tests/test_mcp.py`: frozen tool groups, FastMCP registration and a
+  call through the SDK, error codes, list_scans on the Tiled fixtures,
+  `_mcp_common` (safe_tool, PathPolicy, the mcp-2.x hint), and the drift
+  guard (every tool in `INSTRUCTIONS`; skills name only existing tools). SDK
+  tests skip without `mcp` (checked with the import blocked); the headless
+  guard covers `matilda/mcp/`.
+- Verified live over stdio with an MCP client: energy check and today's
+  tune scans from the Mac (CA gateway + Tiled).
+- `docs/mcp.md` (client setup), CLAUDE.md, CHANGELOG.
+
+Deviation from §7 / L1: `_mcp_common.py` was written in Matilda first
+(generic, no package names) instead of landing in pyIrena first. Moving the
+source of truth to pyIrena, with the generalized sync script, is a pyIrena
+change still to do.
+
+Next: L2 (`matilda/reduce.py` extraction + provenance keys), L3 (blank
+metadata + compare), L4 (reduction tools in copy mode, runtime measurement),
+then the `matilda-usage` / `usaxs-rereduction` skills (L6) and the AIDA
+preset (L7).
+
+**2026-12-18 — L2 done: `matilda/reduce.py` and the who-and-why provenance.**
+
+- `reduce.py`: `REDUCTION_PARAMETERS` (GUI parameter names; defaults equal
+  to the converters' own, checked by a test against their signatures),
+  `converter_kwargs` (lenient, GUI), `check_parameters` (strict, MCP),
+  `resolve_blank` (the worker's logic, unchanged), `reduce_file`,
+  `provenance_for`, `capture_warnings`.
+- Converters: optional `provenance_extra`, merged into the provenance of a
+  calibrated result (one line each). Daemon passes `matilda-daemon`, GUI
+  worker `matilda-gui`; the MCP server will pass `matilda-mcp` + note.
+- GUI worker 258 → 141 lines, a Qt shell over `reduce.py`; new offscreen
+  test runs it end to end (auto blank, provenance).
+- Parity: `reduce_file` with defaults gives bit-identical I(Q) to calling
+  `processFlyscan` directly. Daemon provenance tested through
+  `processFlyscans`. `docs/architecture.md` lists the new keys.
+- Not done here: `mcp_client`, `source_file`, `previous_*` are written by the
+  MCP reduce tool (L4) through `extra_provenance`.
+
+Next: L3 (blank metadata + compatibility, compare function), then L4.
+
+**2026-12-18 — L3 done: scan facts, blank candidates, comparison** (core,
+no MCP yet).
+
+- `scan_info.py`: `read_scan_info` (all three layouts; energy from
+  `entry/instrument/monochromator/energy` everywhere, start time from
+  `entry/start_time`, `metadata/timeStamp` or `Metadata/StartTime` incl. the
+  old ctime format, SDD from `Metadata/SDD` for SAXS/WAXS only),
+  `reduced_entry` (desmeared vs `_SMR` explicitly: `readGenericNXcanSAS`
+  takes the first entry, which may be `_SMR`), `read_reduced_curve`.
+- `blanks.py`: `find_blank_candidates` / `check_blank` as designed in §4,
+  facts + problems + warnings, no ranking (§14).
+- `compare.py`: `compare_reductions` / `compare_curves` /
+  `provenance_differences`.
+- On the TestData flyscan, the older heater blank changes I(Q) by < 2 %
+  below 0.1 Å⁻¹ and by ×1.30 in the 0.1–1 Å⁻¹ decade; the comparison shows
+  exactly that and names the blank in the provenance diff.
+- Tests `tests/test_blanks_compare.py` (14).
+
+Next: L4 — MCP tools `matilda_list_files`, `matilda_inspect_file`,
+`matilda_find_blanks`, `matilda_describe_parameters`, `matilda_reduce` (copy
+mode, `PathPolicy`, `capture_warnings`, required `note`),
+`matilda_compare_reductions`; runtime measurement for the batch cap.
+
+**2026-12-18 — L4 done: the re-reduction tools.**
+
+- `matilda/rereduce.py` (core): `rereduce_file` (copy mode, `tag`,
+  `output_root`, in place on request; technique and automatic blank from
+  the *original*; explicit blank checked with `blanks.check_blank`; busy
+  files refused; warnings captured, also on failure; per-file errors never
+  stop a batch), `output_folder`.
+- Tools: `matilda_list_files`, `matilda_inspect_file` (lists re-reduced
+  copies), `matilda_find_blanks`, `matilda_describe_parameters`,
+  `matilda_reduce` (batch cap `MATILDA_MCP_MAX_FILES`, `note` required,
+  in place only with `MATILDA_MCP_ALLOW_IN_PLACE=1`, every target checked
+  against `PathPolicy` before anything is written, `mcp_client` from the
+  handshake via FastMCP `Context`), `matilda_compare_reductions`.
+  `INSTRUCTIONS` describe the workflow (confirm with the user first, compare
+  afterwards).
+- Runtimes measured on TestData (warm): fly scan 0.4 s (2.3 s cold), step
+  scan 0.3 s, SAXS/WAXS ≤ 0.1 s → default cap 20 files per call.
+- **Found and fixed:** fly-scan and step-scan blanks are *not*
+  interchangeable (KeyError in both directions); the GUI's cross-technique
+  fallback only crashed. `resolve_blank` and `check_blank` now require the
+  sample's own technique (CHANGELOG "Fixed").
+- Tests `tests/test_mcp_reduce.py` (originals byte-identical, provenance,
+  tag + auto blank, refusals, in place, data root, discovery/review tools,
+  a call through FastMCP). Live over stdio with `MATILDA_DATA_ROOT`: find
+  blanks → reduce (0.9 s) → compare (×1.30 at high Q) → provenance in the
+  copy incl. `mcp_client`; a path outside the root is refused.
+- §3's "skip files modified in the last few seconds": 10 s (`FILE_BUSY`).
+
+Next: L6 (`skills/matilda-usage.md`, `skills/usaxs-rereduction.md` draft for
+JIL's review), L7 (AIDA preset, Aida repo), then merge with the version bump.
+
+**2026-12-18 — L6 done: skills.**
+
+- `matilda/skills/matilda-usage.md` (workspace bridge, agree first, note in
+  the user's terms, ≤ 20 files, tags for alternatives, never in place,
+  compare + `pyirena_plot_iq` + report afterwards, copies usable by pyIrena
+  merge) and `matilda/skills/usaxs-rereduction.md` (**draft for JIL**).
+- Skills moved from repo-root `skills/` into the package (`matilda/skills/`,
+  package data; checked in a built wheel), so pip installs have them and
+  the AIDA preset can locate them through the `matilda` package path
+  instead of an editable checkout (deviation from the aievaluator pattern
+  in §8, for that reason).
+- Drift tests: skills mention only existing `matilda_*` tools; the
+  re-reduction skill's request table names only `REDUCTION_PARAMETERS`
+  (or `blank_path` / `per_file_parameters`).
+- Found while checking the skill against the code: in **USAXS** the blank
+  is subtracted with the peak-to-peak transmission and
+  `transmission_override` (diode) only scales the result through
+  `MSAXSCorrection`; in **SAXS/WAXS** the diode transmission enters the
+  subtraction. The skill states both.
+- Skill-name clash: `~/.aida/skills/usaxs-instrument.md` is aievaluator's
+  copy, still used by `aievaluator-mcp`, and AIDA never overwrites an
+  installed skill. Replace it with Matilda's at the aievaluator cutover
+  (plans/instrument_checks.md C3); until then the Matilda preset attaches
+  `matilda-usage` and `usaxs-rereduction` only.
+
+Review checklist for `usaxs-rereduction.md` (JIL):
+
+1. Routine-request table: right mapping, anything missing (e.g. SAXS
+   azimuth range is not exposed: the GUI controls are dead, TODO GUI 1)?
+2. Transmission paragraph (USAXS peak-to-peak vs diode via MSAXSCorrection;
+   SAXS/WAXS diode in the subtraction) — correct and complete?
+3. `per_gram`: the code allows it without μ mode, the GUI requires μ mode.
+   Should the MCP enforce the GUI's rule?
+4. Desmearing advice: Abel default with failed-width sign
+   `abel_smooth_w` ≈ 0.002; Lake noisy on weak data; GP `matern32` vs
+   `rbf`; extrapolation advice; "fit SMR with `use_slit_smeared=True`" for
+   features as narrow as the slit.
+5. Diagnosis table rows, especially the MSAXS sentence (multiple scattering
+   lowers the peak-to-peak transmission, `MSAXSCorrection` moves from 1).
+6. "Problems re-reduction cannot fix" list.
+7. Blank section stays a placeholder until §14.
+
+Side note: `docs/desmearing-methods.md` §7 still lists "No provenance yet",
+which `reduction_provenance` has since solved (desmear method and settings
+are in `sasnote`).
+
+Next: L7 (AIDA preset in the Aida repo: find `matilda-mcp`, CA env, data
+root, `confirm_tools`, skills from the package path), then merge with the
+version bump to 0.4.0.
+
+**2026-12-18 — L7 done: AIDA preset** (Aida repo, branch
+`feature/matilda-preset`, commit e375252, not merged).
+
+- `aida.mcp.matilda_setup`: `find_matilda_mcp`, `matilda_version`,
+  `find_matilda_skills_dir` (asks the server's interpreter for the
+  installed `matilda` package's `skills/`, so editable and wheel installs
+  both work), `matilda_server_config` (PATH snapshot, EPICS CA env,
+  `MATILDA_DATA_ROOT` / `MATILDA_OUTPUT_ROOT`, groups `matilda` +
+  `pyirena-analysis` + `instrument-status`, `confirm_tools =
+  matilda_reduce`, skills `matilda-usage` + `usaxs-rereduction`).
+- CLI `aida mcp add-matilda` / `find-matilda`; no GUI button yet (as
+  aievaluator).
+- Aida tests: 8 preset tests (incl. the real skills probe in a fake env)
+  and 5 CLI tests; full non-GUI suite 1975 passed; ruff + format clean;
+  docs (`guides/matilda.md`, index, MCP reference, CHANGELOG) build with
+  `-W` (pinned sphinx 9.2.0 needs Python 3.13).
+- Checked against this machine: `aida mcp find-matilda` finds
+  `/opt/miniconda3/envs/matilda/bin/matilda-mcp` (Matilda 0.3.0) and the
+  skills folder in the package.
+- The plumbing plan item L7 also listed a "one-env check script"; not done
+  (a pyIrena-side script, together with moving `_mcp_common.py` there).
+
+Before merge: bump Matilda to 0.4.0 (JIL: at merge), merge
+`feature/mcp-server` (Matilda) and `feature/matilda-preset` (Aida).
+Open afterwards: JIL's review of `usaxs-rereduction.md`; L8 agent scenarios;
+`_mcp_common.py` → pyIrena + sync script; GUI "Add Matilda…" button in AIDA;
+`matilda_plot_scans` (after scan viewer Phase 4); beamline B1–B5.

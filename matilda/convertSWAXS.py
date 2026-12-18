@@ -190,7 +190,9 @@ def _build_mask(my2DRAWdata, usingWAXS, metadata_dict):
 def process2Ddata(path, filename, blankPath=None, blankFilename=None, recalculateAllData=False,
                    npts=None, thickness_override=None,
                    use_mu=False, mu=None, per_gram=False, density=None,
-                   transmission_override=None):
+                   transmission_override=None, provenance_extra=None):
+    # provenance_extra: extra sasnote keys (who reduced it and why), merged into
+    # the provenance of a calibrated result; see matilda.reduce.provenance_for.
     # Open the HDF5 file and read its content, parse content in numpy arrays and dictionaries
     Filepath = os.path.join(path, filename)
     with h5py.File(Filepath, 'r+') as hdf_file:
@@ -252,6 +254,7 @@ def process2Ddata(path, filename, blankPath=None, blankFilename=None, recalculat
                     transmission_override=transmission_override,
                     use_mu=use_mu, mu=mu, per_gram=per_gram, density=density,
                     num_points=npts)
+                Sample["provenance"].update(provenance_extra or {})
                                         #this simply finds min for Intensity and if it is negatgive, adds to it 1.1*min value. 
             else:
                 Sample["CalibratedData"]=dict()

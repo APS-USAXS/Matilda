@@ -22,6 +22,7 @@ matilda-gui                   # interactive data reduction
 matilda-sample-plates         # sample-plate position editor
 matilda-scans                 # scan viewer: tune/find scans from Tiled (staff)
 matilda-instrument doctor     # instrument checks (needs .[epics]): check / fitness / tunes / doctor
+matilda-mcp                   # MCP server for AI agents, stdio (needs .[mcp]); see docs/mcp.md
 ```
 
 `tests/manual_test.py` is a hand-run integration script with hardcoded local
@@ -49,6 +50,11 @@ matilda.py  ── polling loop (5 s sleep between cycles)
 |---|---|
 | `matilda/matilda.py` | Orchestrator; `main()` is the console-script entry point |
 | `matilda/convert*.py` | Per-technique reduction to I(Q) |
+| `matilda/reduce.py` | One entry point for all front ends (GUI worker, MCP, daemon provenance): `reduce_file`, `resolve_blank`, `REDUCTION_PARAMETERS` (names, defaults, units, choices), `provenance_for` (who/why sasnote keys) |
+| `matilda/scan_info.py` | Cheap facts about a scan file (technique, number, time, energy, chain, SDD, reduction + provenance) for all three layouts |
+| `matilda/blanks.py` | Blank candidates: facts and hard incompatibilities only (ranking deferred, `plans/mcp_server.md` §14) |
+| `matilda/compare.py` | Compare two reductions: ratio overall and per Q decade, points beyond 2σ, provenance diff |
+| `matilda/rereduce.py` | Copy-mode re-reduction for the MCP (`<folder>_rereduced/[tag]`), blank check, agent provenance; originals never touched |
 | `matilda/desmearing*.py` | Slit desmearing (USAXS) |
 | `matilda/hdf5code.py` | All NXcanSAS HDF5 read/write |
 | `matilda/readfromtiled.py` | Tiled queries (daemon) |
@@ -56,6 +62,7 @@ matilda.py  ── polling loop (5 s sleep between cycles)
 | `matilda/scan_data.py` | 1-D scans (tune/find) from Tiled: registry, search, download, decimation |
 | `matilda/scan_analysis.py` | Peak stats: instrument centroid (apstools `lineup2`), aievaluator verdict |
 | `matilda/instrument/` | Read-only EPICS instrument checks (ex-aievaluator): component registry (`status.py`), pure rules (`rules.py`), JSON definition + override, Markdown report, `matilda-instrument` CLI. Headless; pyepics lazy (`[epics]` extra) |
+| `matilda/mcp/` | MCP server (`matilda-mcp`): `tools.py` plain functions, `server.py` the only SDK import, `_mcp_common.py` plumbing shared with pyIrena/Bernardyn. Headless |
 | `matilda/config.py` | Site config `~/.matilda/config.json` (defaults = beamline values) |
 | `matilda/supportFunctions.py` | Shared helpers; re-exports HDF5 helpers (`F401` allowed) |
 | `matilda/supportNikaFunctions.py` | Nika-derived 2-D routines |
@@ -137,7 +144,7 @@ is the end-to-end guard — keep it passing. Tests must not need Tiled or a disp
 | Installing | `docs/installation.md` |
 | Looking for open work | `TODO.md` (open items), `PLAN.md` (design history / notes) |
 | Working on the scan viewer / tune scans | `docs/scan-viewer.md` (user guide), `PLAN-scan-viewer.md` (design + task list), `TestData/tiled/` fixtures, `scripts/record_tiled_fixtures.py` |
-| Working on the MCP server | `plans/mcp_server.md` |
+| Working on the MCP server | `docs/mcp.md` (setup, tools), `plans/mcp_server.md` (design, schedule) |
 | Working on instrument checks | `docs/instrument-checks.md` (user guide, CA setup), `plans/instrument_checks.md` (design, decisions D1–D8) |
 
 `ControlData/`, `TestData/` and `IgorExample/` are fixtures and references, not

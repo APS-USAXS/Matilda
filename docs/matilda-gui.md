@@ -191,8 +191,8 @@ you want to know the absorption coefficient of the current sample.
 | Min Q ratio | 1.05 | Threshold for Q-minimum selection after blank subtraction. Higher values trim more low-Q data. |
 | Output points | 500 | Number of points after rebinning. |
 | Max iterations | 20 | Maximum Lake/Strobl desmearing iterations. |
-| Extrap method | PowerLaw w flat | High-Q extrapolation method for desmearing. Options: PowerLaw w flat, PowerLaw, Flat, Linear. |
-| Extrap Q start | 0.1 Å⁻¹ | Q value above which the extrapolation is applied. |
+| Extrap method | PowerLaw w flat | High-Q extrapolation method for desmearing. Options: PowerLaw w flat, Power law, Porod, flat. |
+| Extrap Q start | 0.15 Å⁻¹ | Q value above which the extrapolation is applied. |
 
 #### Qmin override (USAXS only)
 
@@ -337,7 +337,7 @@ Raw detector arrays (R_data)          → plotted on right axis
   ↓   blank: auto-selected or manually assigned
 Slit-smeared I(Q) [SMR]              → plotted on left axis (blue)
   ↓ rebinning (Flyscan: N points; StepScan: all points kept)
-  ↓ Lake/Strobl desmearing
+  ↓ desmearing (truncated Abel by default; Lake, smoothed Lake, GP selectable)
 Desmeared I(Q) [DSM]                 → plotted on left axis (red)
   ↓ optional: divide by density for [cm²/g]
   ↓ save NXcanSAS to HDF5

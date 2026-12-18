@@ -5,7 +5,88 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
-## [Unreleased]
+## [0.4.0] — 2026-12-18
+
+### Added — agent skills shipped with the package (2026-12-18)
+
+- `matilda/skills/` (package data, so a normal `pip install` has them):
+  `matilda-usage` (working with a user through the MCP tools),
+  `usaxs-rereduction` (draft, under review: request → parameter, what each
+  setting does, symptom → cause → change, what re-reduction cannot fix) and
+  `usaxs-instrument` (moved here from the repo-root `skills/`).
+- Drift tests: skills name only existing tools, and the re-reduction
+  skill's parameter table names only real parameters.
+- `docs/matilda-gui.md`: extrapolation choices and Q start (0.15 Å⁻¹)
+  corrected; desmearing default is truncated Abel.
+
+### Added — MCP re-reduction tools (2026-12-18)
+
+- `matilda-mcp` now has `matilda_list_files`, `matilda_inspect_file`,
+  `matilda_find_blanks`, `matilda_describe_parameters`, `matilda_reduce`
+  and `matilda_compare_reductions` (nine tools in all).
+- `matilda/rereduce.py`: copy-mode re-reduction into
+  `<folder>_rereduced[/<tag>]`; originals byte-identical (tested). Records
+  `matilda-mcp`, the agent's note, the MCP client, the source file and the
+  previous blank. Server settings `MATILDA_DATA_ROOT`,
+  `MATILDA_OUTPUT_ROOT`, `MATILDA_MCP_MAX_FILES` (default 20),
+  `MATILDA_MCP_ALLOW_IN_PLACE`. See `docs/mcp.md`.
+
+### Fixed — fly-scan and step-scan blanks mixed (2026-12-18)
+
+- The reduction GUI treated USAXS fly-scan and step-scan blanks as
+  interchangeable (a blank assigned on the other tab, or the nearest blank
+  of the other kind in auto mode), but the converters read the blank with
+  the sample's own importer and fail with `KeyError` in both directions.
+  Blanks are now taken only from the sample's own technique; a case that
+  used to crash now reduces with a valid blank or without one. Results
+  that reduced before are unchanged.
+
+### Added — scan facts, blank candidates, reduction comparison (2026-12-18)
+
+- `matilda/scan_info.py`: what a scan file says about itself (technique,
+  scan number, start time, energy, counting chain, SAXS/WAXS detector
+  distance, raw thickness, whether and how it was reduced, provenance),
+  read cheaply from all three file layouts.
+- `matilda/blanks.py`: candidate blanks for a sample, nearest in time first,
+  with problems (incompatible technique, different counting chain) and
+  warnings (energy, detector distance); marks the daemon's choice and the
+  blank in use. Ranks nothing more: blank rules are a deferred discussion.
+- `matilda/compare.py`: compare two reductions of a sample (median ratio,
+  10–90 % spread, ratio per Q decade, fraction beyond 2σ, provenance
+  differences).
+
+### Changed — one reduction entry point; who reduced a file is recorded (2026-12-18)
+
+- `matilda/reduce.py`: `reduce_file`, `resolve_blank`, `check_parameters`,
+  `capture_warnings` and `REDUCTION_PARAMETERS` (the single table of
+  parameter names, defaults, units and allowed values), moved out of the
+  GUI worker so headless code (the MCP server) can use them. The GUI worker
+  is now a thin Qt shell over it. Defaults are unchanged; a test checks that
+  `reduce_file` gives bit-identical intensities to the converter.
+- New `sasprocess/sasnote` keys (additive): `reduction_client`
+  (`matilda-daemon` / `matilda-gui` / `matilda-mcp` / `matilda-cli`),
+  `agent_reduced` (1 when an AI agent reduced the file) and
+  `reduction_note`. The daemon and the GUI write them from now on. The
+  converters take a `provenance_extra` argument for this.
+- Reduced numbers do not change (`REDUCTION_VERSION` unchanged).
+
+### Added — MCP server, first slice (2026-12-18)
+
+- `matilda-mcp` (`matilda/mcp/`, extra `matilda[mcp]`, mcp 1.x): stdio MCP
+  server for AI agents with the read-only tools `matilda_instrument_status`,
+  `matilda_fitness_report` and `matilda_list_scans`. Failures come back as
+  `{"error", "code", "suggestion"}`. Re-reduction tools follow.
+- `matilda/mcp/_mcp_common.py`: guarded SDK import, structured errors,
+  path confinement and image helpers, written to be shared byte-identical
+  with the pyIrena and Bernardyn servers.
+- `docs/mcp.md`: client setup (Claude Code, Claude Desktop) and tool list.
+
+### Fixed — instrument checks hung without Channel Access (2026-12-18)
+
+- `EpicsIO.read_many` now connects to all PVs at once with one shared
+  deadline, and the checks use it. Without a CA route the full fitness
+  report took 28 × 5 s (inherited from aievaluator) and timed out in AIDA
+  (60 s tool limit); it now returns `unreachable` in about 5 s.
 
 ### Added — Instrument checks, ported from aievaluator (2026-12-18)
 

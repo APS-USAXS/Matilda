@@ -135,7 +135,7 @@ one rule function in `matilda/instrument/rules.py`, one line in
 Background moved from aievaluator: [beamline overview](instrument/beamline-overview.md),
 [PV reference](instrument/epics-pvs.md), [USAXS parameter PVs](instrument/usaxs-parameters-reference.md),
 [status guide](instrument/usaxs-instrument-status.md). The AI-agent digest of
-these is [`skills/usaxs-instrument.md`](../skills/usaxs-instrument.md).
+these is [`matilda/skills/usaxs-instrument.md`](../matilda/skills/usaxs-instrument.md).
 
 ## Differences from aievaluator
 

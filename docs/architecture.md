@@ -207,6 +207,11 @@ calibration.  None values are skipped, flags are stored as 0/1, and the
 | Qmin (USAXS) | `qmin_used`, `calculated_qmin` (auto), `qmin_override`, `qmin_overridden`, `minQMinFindRatio` |
 | Desmearing (USAXS) | `desmeared`, `desmear_method`, `desmear_extrap_method`, `desmear_extrap_qstart`; Abel: `abel_auto_smooth`, `abel_smooth_w` (the width actually used, ln q), `abel_chi2`, `abel_num_mc`; Lake: `desmear_max_iter`; GP: `gp_length_scale`, `gp_kernel`; smoothed Lake: `lake_smooth_decades` |
 | Binning | `num_points` |
+| Who and why (since 2026-12) | `reduction_client` (`matilda-daemon`, `matilda-gui`, `matilda-mcp`, `matilda-cli`), `agent_reduced` (1 when an AI agent reduced the file through the MCP server), `reduction_note` (the reason, required from agents); MCP runs may add `mcp_client`, `source_file`, `previous_blank_file`, `previous_reduction_date` |
+
+The who-and-why keys come from `matilda.reduce.provenance_for`, passed to the
+converters as `provenance_extra`; files reduced before December 2026 lack
+them.
 
 `readMyNXcanSAS` reads the group back into `Sample["provenance"]`, and copies
 `MSAXSCorrection`, `calculated_qmin` and `calculated_mu` into

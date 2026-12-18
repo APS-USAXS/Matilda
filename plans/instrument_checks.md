@@ -1,8 +1,7 @@
 # Porting aievaluator's instrument checks into Matilda
 
-Status: **I1–I4 implemented** on branch `feature/instrument-checks`
-(2026-12-18); I5 partly (user guide done, aievaluator knowledge docs not yet
-moved). Comes before the MCP server (`plans/mcp_server.md`), whose instrument
+Status: **I1–I5 implemented** on branch `feature/instrument-checks`
+(2026-12-18). Left: beamline cutover C1, C3, C4. Comes before the MCP server (`plans/mcp_server.md`), whose instrument
 tool group is designed on top of this (§6). Progress notes: §9.
 
 | Date | Change |
@@ -270,7 +269,7 @@ Still open (the proposal's default applies if nothing is said):
 | D4 | Mirror stripe: \|Y\| < 3 mm Si (≤ 12 keV), Y > 3 mm Pt, Y < −3 mm Rh, both "higher energies" — correct? | port as is |
 | D6 | Flux thresholds stay placeholders for now? (Calibrating per energy from history is a possible later feature.) | keep 500 / 5000 |
 | D8 | Anything in aievaluator's `PLAN.md` wish list (e.g. HTTP transport) worth carrying over? | nothing |
-| D9 | Live check 2026-12-18 flagged slit 3 at H 1.3 × V 1.4 mm (limit ≥ 2 × 2) and guard-slit X at 16.14 mm (data collection 12–16 mm). Real problems, or limits to widen in the definition? | keep aievaluator's limits |
+| D9 | Live check 2026-12-18 flagged slit 3 at H 1.3 × V 1.4 mm (limit ≥ 2 × 2) and guard-slit X at 16.14 mm (data collection 12–16 mm). Real problems, or limits to widen? | **Decided: keep the limits for now.** All limits are revised during commissioning for the next cycle, together with other post-recommissioning changes; the skill tells agents that a problem right at a limit may be a stale limit |
 
 ---
 
@@ -310,5 +309,13 @@ As-built deviations from §3:
 - D3, D4, D6, D8: proposal defaults applied (hutch `info`, mirror mapping as
   is, flux thresholds kept, nothing carried over).
 
-Left: I5 (move `usaxs-instrument.md` and the `instructions/` PV references
-into Matilda), D9, then the beamline steps C1, C3, C4.
+**2026-12-18 — I5 done.** aievaluator's `instructions/*.md` moved to
+`docs/instrument/` (provenance note added, offset window and tune-output
+table updated to Matilda); the digest `skills/usaxs-instrument.md` adapted
+(Matilda tool names, −5 … +100 eV, `unreachable` ≠ beam down, limits under
+revision). aievaluator's own usage skills (`aievaluator.md`,
+`aievaluator-scripts.md`) are not moved: Matilda's MCP instructions and
+`matilda-usage` skill replace them (MCP plan §8).
+
+Left: the beamline steps C1, C3 (BeamlineAdvisor's RAG source should then
+point at `docs/instrument/`), C4; limit revision at commissioning (D9).

@@ -71,7 +71,9 @@ def test_instructions_mention_every_tool(server):
 
 def test_skills_name_only_tools_that_exist():
     """Drift guard: a skill must not send the agent to a tool that is not there."""
-    for skill in sorted((REPO / "skills").glob("*.md")):
+    skills = sorted((REPO / "matilda" / "skills").glob("*.md"))
+    assert len(skills) >= 3
+    for skill in skills:
         named = set(re.findall(r"\bmatilda_[a-z_]+\b", skill.read_text(encoding="utf-8")))
         assert named <= set(ALL_TOOLS), f"{skill.name}: unknown {sorted(named - set(ALL_TOOLS))}"
 
@@ -194,3 +196,24 @@ def test_import_fastmcp_explains_mcp_2(monkeypatch):
     monkeypatch.setattr(importlib.metadata, "version", lambda name: "2.1.0")
     with pytest.raises(ImportError, match="mcp 2.1.0 is installed"):
         common.import_fastmcp("pip install 'x[mcp]'")
+
+
+def test_rereduction_skill_names_real_parameters():
+    """Drift guard: every parameter the skill's request table tells the agent to use exists."""
+    from matilda.reduce import REDUCTION_PARAMETERS
+    text = (REPO / "matilda" / "skills" / "usaxs-rereduction.md").read_text(encoding="utf-8")
+    table = text.split("## Routine requests → parameters", 1)[1].split("\n## ", 1)[0]
+    named = set()
+    for line in table.splitlines():
+        if line.startswith("| ") and not line.startswith("| The user says"):
+            named |= set(re.findall(r"`([a-zA-Z_]+)(?::[^`]*)?`", line.rsplit("|", 2)[1]))
+    named = {n for n in named if not n.startswith("matilda_")}   # tools: checked above
+    unknown = named - {"blank_path", "per_file_parameters"} - set(REDUCTION_PARAMETERS)
+    assert named, "parsed no parameters from the table"
+    assert not unknown, sorted(unknown)
+
+
+def test_skills_are_package_data():
+    import tomllib
+    data = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))
+    assert "skills/*.md" in data["tool"]["setuptools"]["package-data"]["matilda"]

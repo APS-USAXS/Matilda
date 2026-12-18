@@ -7,6 +7,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added — agent skills shipped with the package (2026-12-18)
+
+- `matilda/skills/` (package data, so a normal `pip install` has them):
+  `matilda-usage` (working with a user through the MCP tools),
+  `usaxs-rereduction` (draft, under review: request → parameter, what each
+  setting does, symptom → cause → change, what re-reduction cannot fix) and
+  `usaxs-instrument` (moved here from the repo-root `skills/`).
+- Drift tests: skills name only existing tools, and the re-reduction
+  skill's parameter table names only real parameters.
+- `docs/matilda-gui.md`: extrapolation choices and Q start (0.15 Å⁻¹)
+  corrected; desmearing default is truncated Abel.
+
 ### Added — MCP re-reduction tools (2026-12-18)
 
 - `matilda-mcp` now has `matilda_list_files`, `matilda_inspect_file`,

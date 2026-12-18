@@ -106,9 +106,19 @@ worked, the PVs could not be read.
 ## Agent guidance
 
 The server's own `instructions` (sent at connection) explain the tools.
-Domain knowledge for agents is in [`skills/`](../skills/):
-`usaxs-instrument.md` (instrument digest). AIDA attaches these through its
-Matilda preset (planned).
+Three skills (Markdown files an agent host such as AIDA adds to the model's
+context) ship inside the package, in [`matilda/skills/`](../matilda/skills/):
+
+| Skill | For |
+|---|---|
+| `matilda-usage` | Working with a user: inspect first, agree before reducing, a note in the user's terms, compare and plot afterwards, where the copies are |
+| `usaxs-rereduction` | The physics: user request → parameter, what each setting does, symptom → cause → change, what re-reduction cannot fix. **Draft, under review** |
+| `usaxs-instrument` | Reading the instrument and tune-scan results |
+
+They are package data, so a normal `pip install` has them too:
+`python -c "import matilda, os; print(os.path.join(os.path.dirname(matilda.__file__), 'skills'))"`
+prints the folder. AIDA's Matilda preset will install them into
+`~/.aida/skills/` (planned).
 
 ## Development
 

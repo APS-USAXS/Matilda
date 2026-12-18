@@ -1,7 +1,7 @@
 # Matilda MCP server — re-reduction and tune scans for AI agents
 
-Status: **in progress** on branch `feature/mcp-server`. All nine tools work (L2–L4
-done 2026-12-18); skills (L6) and the AIDA preset (L7) next. Progress: §16.
+Status: **in progress** on branch `feature/mcp-server`. All nine tools work and the
+skills are written (L2–L6 done 2026-12-18); the AIDA preset (L7) next. Progress: §16.
 
 | Date | Change |
 |---|---|
@@ -694,3 +694,53 @@ mode, `PathPolicy`, `capture_warnings`, required `note`),
 
 Next: L6 (`skills/matilda-usage.md`, `skills/usaxs-rereduction.md` draft for
 JIL's review), L7 (AIDA preset, Aida repo), then merge with the version bump.
+
+**2026-12-18 — L6 done: skills.**
+
+- `matilda/skills/matilda-usage.md` (workspace bridge, agree first, note in
+  the user's terms, ≤ 20 files, tags for alternatives, never in place,
+  compare + `pyirena_plot_iq` + report afterwards, copies usable by pyIrena
+  merge) and `matilda/skills/usaxs-rereduction.md` (**draft for JIL**).
+- Skills moved from repo-root `skills/` into the package (`matilda/skills/`,
+  package data; checked in a built wheel), so pip installs have them and
+  the AIDA preset can locate them through the `matilda` package path
+  instead of an editable checkout (deviation from the aievaluator pattern
+  in §8, for that reason).
+- Drift tests: skills mention only existing `matilda_*` tools; the
+  re-reduction skill's request table names only `REDUCTION_PARAMETERS`
+  (or `blank_path` / `per_file_parameters`).
+- Found while checking the skill against the code: in **USAXS** the blank
+  is subtracted with the peak-to-peak transmission and
+  `transmission_override` (diode) only scales the result through
+  `MSAXSCorrection`; in **SAXS/WAXS** the diode transmission enters the
+  subtraction. The skill states both.
+- Skill-name clash: `~/.aida/skills/usaxs-instrument.md` is aievaluator's
+  copy, still used by `aievaluator-mcp`, and AIDA never overwrites an
+  installed skill. Replace it with Matilda's at the aievaluator cutover
+  (plans/instrument_checks.md C3); until then the Matilda preset attaches
+  `matilda-usage` and `usaxs-rereduction` only.
+
+Review checklist for `usaxs-rereduction.md` (JIL):
+
+1. Routine-request table: right mapping, anything missing (e.g. SAXS
+   azimuth range is not exposed: the GUI controls are dead, TODO GUI 1)?
+2. Transmission paragraph (USAXS peak-to-peak vs diode via MSAXSCorrection;
+   SAXS/WAXS diode in the subtraction) — correct and complete?
+3. `per_gram`: the code allows it without μ mode, the GUI requires μ mode.
+   Should the MCP enforce the GUI's rule?
+4. Desmearing advice: Abel default with failed-width sign
+   `abel_smooth_w` ≈ 0.002; Lake noisy on weak data; GP `matern32` vs
+   `rbf`; extrapolation advice; "fit SMR with `use_slit_smeared=True`" for
+   features as narrow as the slit.
+5. Diagnosis table rows, especially the MSAXS sentence (multiple scattering
+   lowers the peak-to-peak transmission, `MSAXSCorrection` moves from 1).
+6. "Problems re-reduction cannot fix" list.
+7. Blank section stays a placeholder until §14.
+
+Side note: `docs/desmearing-methods.md` §7 still lists "No provenance yet",
+which `reduction_provenance` has since solved (desmear method and settings
+are in `sasnote`).
+
+Next: L7 (AIDA preset in the Aida repo: find `matilda-mcp`, CA env, data
+root, `confirm_tools`, skills from the package path), then merge with the
+version bump to 0.4.0.

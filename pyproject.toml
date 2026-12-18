@@ -138,7 +138,7 @@ namespaces = false
 [tool.setuptools.package-data]
 # The application icon is loaded by matilda/gui/icon.py through a filesystem
 # path, so it has to land next to the module in the wheel.
-matilda = ["gui/resources/*.png", "instrument/*.json"]
+matilda = ["gui/resources/*.png", "instrument/*.json", "skills/*.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

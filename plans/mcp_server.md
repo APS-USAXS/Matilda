@@ -558,7 +558,13 @@ when it happens:
 ## 15. Retiring aievaluator (later)
 
 JIL wants fewer tools: aievaluator goes away over time and Matilda absorbs what
-is worth keeping. Tune scans move first (§9). The rest, to decide later:
+is worth keeping. Tune scans move first (§9). **Detailed port plan:
+`plans/instrument_checks.md`** (2026-12-18), which supersedes the table below:
+EPICS checks go to a new `matilda/instrument/` core package with a
+`matilda-instrument` CLI, `read_pvs` is dropped in favour of `epics-mcp`, and
+the MCP instrument group becomes `matilda_instrument_status` +
+`matilda_fitness_report`, both read-only: Obsidian writing is dropped, and
+saving a report is the AIDA agent's job (decision D5 there). Original sketch:
 
 | aievaluator tool | Needs | Candidate home |
 |---|---|---|

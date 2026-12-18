@@ -7,6 +7,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added — scan facts, blank candidates, reduction comparison (2026-12-18)
+
+- `matilda/scan_info.py`: what a scan file says about itself (technique,
+  scan number, start time, energy, counting chain, SAXS/WAXS detector
+  distance, raw thickness, whether and how it was reduced, provenance),
+  read cheaply from all three file layouts.
+- `matilda/blanks.py`: candidate blanks for a sample, nearest in time first,
+  with problems (incompatible technique, different counting chain) and
+  warnings (energy, detector distance); marks the daemon's choice and the
+  blank in use. Ranks nothing more: blank rules are a deferred discussion.
+- `matilda/compare.py`: compare two reductions of a sample (median ratio,
+  10–90 % spread, ratio per Q decade, fraction beyond 2σ, provenance
+  differences).
+
 ### Changed — one reduction entry point; who reduced a file is recorded (2026-12-18)
 
 - `matilda/reduce.py`: `reduce_file`, `resolve_blank`, `check_parameters`,

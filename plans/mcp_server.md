@@ -640,3 +640,26 @@ preset (L7).
   MCP reduce tool (L4) through `extra_provenance`.
 
 Next: L3 (blank metadata + compatibility, compare function), then L4.
+
+**2026-12-18 — L3 done: scan facts, blank candidates, comparison** (core,
+no MCP yet).
+
+- `scan_info.py`: `read_scan_info` (all three layouts; energy from
+  `entry/instrument/monochromator/energy` everywhere, start time from
+  `entry/start_time`, `metadata/timeStamp` or `Metadata/StartTime` incl. the
+  old ctime format, SDD from `Metadata/SDD` for SAXS/WAXS only),
+  `reduced_entry` (desmeared vs `_SMR` explicitly: `readGenericNXcanSAS`
+  takes the first entry, which may be `_SMR`), `read_reduced_curve`.
+- `blanks.py`: `find_blank_candidates` / `check_blank` as designed in §4,
+  facts + problems + warnings, no ranking (§14).
+- `compare.py`: `compare_reductions` / `compare_curves` /
+  `provenance_differences`.
+- On the TestData flyscan, the older heater blank changes I(Q) by < 2 %
+  below 0.1 Å⁻¹ and by ×1.30 in the 0.1–1 Å⁻¹ decade; the comparison shows
+  exactly that and names the blank in the provenance diff.
+- Tests `tests/test_blanks_compare.py` (14).
+
+Next: L4 — MCP tools `matilda_list_files`, `matilda_inspect_file`,
+`matilda_find_blanks`, `matilda_describe_parameters`, `matilda_reduce` (copy
+mode, `PathPolicy`, `capture_warnings`, required `note`),
+`matilda_compare_reductions`; runtime measurement for the batch cap.

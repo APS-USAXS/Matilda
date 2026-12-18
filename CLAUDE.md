@@ -51,6 +51,9 @@ matilda.py  ── polling loop (5 s sleep between cycles)
 | `matilda/matilda.py` | Orchestrator; `main()` is the console-script entry point |
 | `matilda/convert*.py` | Per-technique reduction to I(Q) |
 | `matilda/reduce.py` | One entry point for all front ends (GUI worker, MCP, daemon provenance): `reduce_file`, `resolve_blank`, `REDUCTION_PARAMETERS` (names, defaults, units, choices), `provenance_for` (who/why sasnote keys) |
+| `matilda/scan_info.py` | Cheap facts about a scan file (technique, number, time, energy, chain, SDD, reduction + provenance) for all three layouts |
+| `matilda/blanks.py` | Blank candidates: facts and hard incompatibilities only (ranking deferred, `plans/mcp_server.md` §14) |
+| `matilda/compare.py` | Compare two reductions: ratio overall and per Q decade, points beyond 2σ, provenance diff |
 | `matilda/desmearing*.py` | Slit desmearing (USAXS) |
 | `matilda/hdf5code.py` | All NXcanSAS HDF5 read/write |
 | `matilda/readfromtiled.py` | Tiled queries (daemon) |

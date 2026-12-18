@@ -5,10 +5,10 @@ cell...) is a deliberately deferred discussion (plans/mcp_server.md §14).
 Until it is settled this module ranks nothing beyond the daemon's existing
 rule; it reports what an agent or a person needs to choose:
 
-* **problems** — the reduction would be invalid or fail: a technique that is
-  not compatible (USAXS fly and step scans are interchangeable; SAXS only
-  with SAXS, WAXS only with WAXS), or a different counting chain (FX4
-  picoamps vs scaler counts; the converters refuse to mix them).
+* **problems** — the reduction would be invalid or fail: a different
+  technique (the converters read the blank with the sample's own importer,
+  so even USAXS fly and step scans do not mix), or a different counting
+  chain (FX4 picoamps vs scaler counts; the converters refuse to mix them).
 * **warnings** — probably wrong: a different X-ray energy (beyond the site's
   ``energy_tolerance_keV``), or for SAXS/WAXS a different detector distance.
 * **facts** — scan number, start time, minutes from the sample (negative =
@@ -29,7 +29,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
-from .reduce import USAXS_TECHNIQUES, resolve_blank
+from .reduce import resolve_blank
 from .scan_info import ScanInfo, read_scan_info
 
 DEFAULT_ENERGY_TOLERANCE_KEV = 0.005   # = site config energy_tolerance_keV default
@@ -69,8 +69,12 @@ class BlankCandidate:
 
 
 def compatible_techniques(technique: str) -> set[str]:
-    """Techniques whose blanks may be used for ``technique``."""
-    return set(USAXS_TECHNIQUES) if technique in USAXS_TECHNIQUES else {technique}
+    """Techniques whose blanks may be used for ``technique``: only its own.
+
+    Fly-scan and step-scan blanks fail in each other's converter (each reads
+    the blank with its own importer), so they are not interchangeable.
+    """
+    return {technique}
 
 
 def check_blank(sample: ScanInfo, blank: ScanInfo,

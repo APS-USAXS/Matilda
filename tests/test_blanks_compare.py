@@ -61,7 +61,8 @@ def test_find_blank_candidates(testdata_dir, tmp_path):
     assert by_name[blank]["daemon_choice"] and by_name[blank]["used_now"]
     assert by_name[blank]["minutes_from_sample"] < 0                             # measured before
     assert by_name[older]["compatible"] and not by_name[older]["warnings"]
-    assert by_name[step24]["compatible"] and "3000 eV" in by_name[step24]["warnings"][0]
+    assert not by_name[step24]["compatible"]                     # step-scan blank for a fly scan
+    assert "3000 eV" in by_name[step24]["warnings"][0]
     assert not by_name[fx4]["compatible"] and "counting chain" in by_name[fx4]["problems"][0]
     assert sample not in by_name
 
@@ -80,7 +81,8 @@ def test_check_blank_rules():
     assert "detector distance" in warnings[0]
     fly = ScanInfo(filename="f.h5", **dict(base, technique="Flyscan"))
     step = ScanInfo(filename="b.h5", **dict(base, technique="StepScan"))
-    assert check_blank(fly, step) == ([], [])                     # USAXS blanks interchange
+    problems, _ = check_blank(fly, step)                          # converters cannot mix them
+    assert "cannot be the blank for Flyscan" in problems[0]
 
 
 # --- compare --------------------------------------------------------------------------------

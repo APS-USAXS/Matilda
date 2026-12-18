@@ -1,7 +1,7 @@
 # Matilda MCP server — re-reduction and tune scans for AI agents
 
-Status: **in progress** on branch `feature/mcp-server`. Slice 1 (read-only instrument
-and scan tools) done 2026-12-18; re-reduction tools next. Progress: §16.
+Status: **in progress** on branch `feature/mcp-server`. All nine tools work (L2–L4
+done 2026-12-18); skills (L6) and the AIDA preset (L7) next. Progress: §16.
 
 | Date | Change |
 |---|---|
@@ -663,3 +663,34 @@ Next: L4 — MCP tools `matilda_list_files`, `matilda_inspect_file`,
 `matilda_find_blanks`, `matilda_describe_parameters`, `matilda_reduce` (copy
 mode, `PathPolicy`, `capture_warnings`, required `note`),
 `matilda_compare_reductions`; runtime measurement for the batch cap.
+
+**2026-12-18 — L4 done: the re-reduction tools.**
+
+- `matilda/rereduce.py` (core): `rereduce_file` (copy mode, `tag`,
+  `output_root`, in place on request; technique and automatic blank from
+  the *original*; explicit blank checked with `blanks.check_blank`; busy
+  files refused; warnings captured, also on failure; per-file errors never
+  stop a batch), `output_folder`.
+- Tools: `matilda_list_files`, `matilda_inspect_file` (lists re-reduced
+  copies), `matilda_find_blanks`, `matilda_describe_parameters`,
+  `matilda_reduce` (batch cap `MATILDA_MCP_MAX_FILES`, `note` required,
+  in place only with `MATILDA_MCP_ALLOW_IN_PLACE=1`, every target checked
+  against `PathPolicy` before anything is written, `mcp_client` from the
+  handshake via FastMCP `Context`), `matilda_compare_reductions`.
+  `INSTRUCTIONS` describe the workflow (confirm with the user first, compare
+  afterwards).
+- Runtimes measured on TestData (warm): fly scan 0.4 s (2.3 s cold), step
+  scan 0.3 s, SAXS/WAXS ≤ 0.1 s → default cap 20 files per call.
+- **Found and fixed:** fly-scan and step-scan blanks are *not*
+  interchangeable (KeyError in both directions); the GUI's cross-technique
+  fallback only crashed. `resolve_blank` and `check_blank` now require the
+  sample's own technique (CHANGELOG "Fixed").
+- Tests `tests/test_mcp_reduce.py` (originals byte-identical, provenance,
+  tag + auto blank, refusals, in place, data root, discovery/review tools,
+  a call through FastMCP). Live over stdio with `MATILDA_DATA_ROOT`: find
+  blanks → reduce (0.9 s) → compare (×1.30 at high Q) → provenance in the
+  copy incl. `mcp_client`; a path outside the root is refused.
+- §3's "skip files modified in the last few seconds": 10 s (`FILE_BUSY`).
+
+Next: L6 (`skills/matilda-usage.md`, `skills/usaxs-rereduction.md` draft for
+JIL's review), L7 (AIDA preset, Aida repo), then merge with the version bump.

@@ -23,12 +23,28 @@ from . import tools
 from ._mcp_common import import_fastmcp, safe_tool
 
 FastMCP, Image = import_fastmcp("pip install 'matilda[mcp]'")
+from mcp.server.fastmcp import Context  # noqa: E402  (the SDK import is checked above)
 
 INSTRUCTIONS = (
     "Matilda reduces and checks data of the APS 12-ID-E USAXS/SAXS/WAXS instrument. "
-    "All tool names start with 'matilda_'. Every tool is read-only unless its description "
-    "says otherwise. A failure comes back as {error, code, suggestion}: read the suggestion "
-    "before retrying.\n\n"
+    "All tool names start with 'matilda_'. A failure comes back as {error, code, suggestion}: "
+    "read the suggestion before retrying.\n\n"
+    "RE-REDUCTION. Most requests are routine: the user wants a specific change (another "
+    "desmearing method, a corrected thickness, a transmission or Qmin override, a different "
+    "blank). Do exactly that; do not second-guess a clear request. Workflow: "
+    "matilda_list_files(folder) or matilda_inspect_file(path) to see what a file is and how it "
+    "was reduced (its provenance: blank, thickness, Qmin, desmearing); "
+    "matilda_find_blanks(path) for candidate blanks with problems and warnings (it does not "
+    "rank them: when several are valid, ask the user); matilda_describe_parameters(technique) "
+    "for parameter names, defaults and choices; then matilda_reduce(paths, note, ...). "
+    "matilda_reduce is the only tool that writes files. Tell the user what you will change and "
+    "get their agreement before calling it. 'note' is required: say why, in the user's terms. "
+    "By default it never touches the originals: it copies each file (and its blank) into a "
+    "sibling '<folder>_rereduced' folder (or '<folder>_rereduced/<tag>' for alternatives) and "
+    "reduces the copy; the result records that an AI agent did it. Do not ask for in_place "
+    "unless beamline staff enabled it. After reducing, run "
+    "matilda_compare_reductions(original, copy) and report what changed and where in Q "
+    "(ratio_by_decade); a different blank typically changes high Q most.\n\n"
     "INSTRUMENT (live EPICS, read-only): matilda_instrument_status(group) judges 'beam' "
     "(ring, shutters), 'energy' (undulator vs mono, harmonic, mirror stripe), 'flux' or 'all'. "
     "Each finding is ok / problem / info / unreadable and states its own limits; quote them. "
@@ -41,8 +57,9 @@ INSTRUCTIONS = (
     "find scans newest first with the instrument's centroid ('center'), FWHM, SNR and a "
     "good/bad verdict with its reason. Do not compare centers across an energy change; the "
     "result's 'warnings' say when that happened.\n\n"
-    "For arbitrary PV reads use the epics-mcp server; for reading reduced I(Q) data, merging "
-    "and fitting use pyirena-mcp; for figures use bernardyn-mcp."
+    "Elsewhere: arbitrary PV reads -> epics-mcp; reading reduced I(Q) arrays, plotting "
+    "(pyirena_plot_iq with the original and the copy), merging USAXS with SAXS and fitting -> "
+    "pyirena-mcp; publication figures -> bernardyn-mcp."
 )
 
 mcp = FastMCP("matilda", instructions=INSTRUCTIONS)
@@ -58,7 +75,104 @@ _guard = safe_tool({
 })
 
 
-# --- instrument ---------------------------------------------------------------------
+def _client_name(ctx: Context | None) -> str | None:
+    """'name version' of the MCP client from the initialize handshake, if known."""
+    try:
+        info = ctx.session.client_params.clientInfo
+        return f"{info.name} {info.version}".strip()
+    except Exception:  # noqa: BLE001 - provenance nicety, never a failure
+        return None
+
+
+# --- discovery ------------------------------------------------------------------------
+
+@mcp.tool()
+@_guard
+def matilda_list_files(folder: str, technique: str | None = None,
+                       limit: int = 100) -> dict[str, Any]:
+    """Discovery: scan files in a folder, newest scan number first (read-only).
+
+    Each file: technique (Flyscan, StepScan, SAXS, WAXS), scan number, sample name, is_blank,
+    time, energy, counting chain, reduced, reduction_stale, blank_file used,
+    reduction_client and agent_reduced. technique filters; limit 1-500.
+    """
+    return tools.list_files(folder, technique, limit)
+
+
+@mcp.tool()
+@_guard
+def matilda_inspect_file(path: str) -> dict[str, Any]:
+    """Discovery: everything known about one scan file (read-only).
+
+    Technique, scan number, time, energy, counting chain, detector distance, raw thickness,
+    reduction state and the full reduction provenance (blank, transmission, thickness, Qmin,
+    desmearing, who reduced it and why), the reduced Q range, and any re-reduced copies.
+    """
+    return tools.inspect_file(path)
+
+
+@mcp.tool()
+@_guard
+def matilda_find_blanks(path: str, search_folders: list[str] | None = None) -> dict[str, Any]:
+    """Discovery: candidate blanks for a sample, nearest in time first (read-only).
+
+    Each candidate: scan number, time, minutes_from_sample (negative = before), energy,
+    counting chain, daemon_choice (the automatic rule's pick), used_now (the current
+    reduction's blank), compatible, problems (would fail or be invalid) and warnings
+    (probably wrong). Not ranked beyond that. search_folders: default the sample's folder.
+    """
+    return tools.find_blanks(path, search_folders)
+
+
+# --- reduce -----------------------------------------------------------------------------
+
+@mcp.tool()
+@_guard
+def matilda_describe_parameters(technique: str) -> dict[str, Any]:
+    """Reduce: parameters for 'Flyscan', 'StepScan', 'SAXS' or 'WAXS' (read-only).
+
+    Name, type, unit, default, allowed choices and a one-line meaning for each.
+    """
+    return tools.describe_parameters(technique)
+
+
+@mcp.tool()
+@_guard
+def matilda_reduce(paths: list[str], note: str, blank_path: str | None = None,
+                   parameters: dict[str, Any] | None = None,
+                   per_file_parameters: dict[str, dict[str, Any]] | None = None,
+                   tag: str | None = None, in_place: bool = False,
+                   ctx: Context | None = None) -> dict[str, Any]:
+    """Reduce: re-reduce scan files. WRITES FILES; get the user's agreement first.
+
+    paths: up to 20 scan files. note: why (required, stored in the file). blank_path: the
+    blank to use; default the automatic rule. parameters: e.g. {"thickness": 1.2,
+    "desmear_method": "lake"} (see matilda_describe_parameters); per_file_parameters:
+    {path: {...}} for per-sample values such as thickness. Copy mode: originals are never
+    changed; copies go to '<folder>_rereduced' (or '<folder>_rereduced/<tag>'). in_place
+    only when beamline staff enabled it. Per file: output path, status (calibrated /
+    uncalibrated / failed), blank used, provenance, Q range, warnings or error.
+    """
+    return tools.reduce(paths, note, blank_path, parameters, per_file_parameters, tag,
+                        in_place, mcp_client=_client_name(ctx))
+
+
+# --- review -----------------------------------------------------------------------------
+
+@mcp.tool()
+@_guard
+def matilda_compare_reductions(path_a: str, path_b: str, smeared: bool = False) -> dict[str, Any]:
+    """Review: compare two reductions of a sample, e.g. original vs re-reduced copy (read-only).
+
+    Common Q range, median ratio b/a with 10-90 % spread, ratio_by_decade (where in Q it
+    changed), fraction of points moved beyond 2 sigma, identical flag, and
+    provenance_differences (which reduction settings differ). smeared: compare the
+    slit-smeared (_SMR) USAXS data instead of the desmeared.
+    """
+    return tools.compare_reductions(path_a, path_b, smeared)
+
+
+# --- instrument -------------------------------------------------------------------------
 
 @mcp.tool()
 @_guard
@@ -87,7 +201,7 @@ def matilda_fitness_report() -> dict[str, Any]:
     return tools.fitness_report()
 
 
-# --- scans ----------------------------------------------------------------------------
+# --- scans ------------------------------------------------------------------------------
 
 @mcp.tool()
 @_guard

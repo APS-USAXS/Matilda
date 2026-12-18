@@ -54,6 +54,7 @@ matilda.py  ── polling loop (5 s sleep between cycles)
 | `matilda/scan_info.py` | Cheap facts about a scan file (technique, number, time, energy, chain, SDD, reduction + provenance) for all three layouts |
 | `matilda/blanks.py` | Blank candidates: facts and hard incompatibilities only (ranking deferred, `plans/mcp_server.md` §14) |
 | `matilda/compare.py` | Compare two reductions: ratio overall and per Q decade, points beyond 2σ, provenance diff |
+| `matilda/rereduce.py` | Copy-mode re-reduction for the MCP (`<folder>_rereduced/[tag]`), blank check, agent provenance; originals never touched |
 | `matilda/desmearing*.py` | Slit desmearing (USAXS) |
 | `matilda/hdf5code.py` | All NXcanSAS HDF5 read/write |
 | `matilda/readfromtiled.py` | Tiled queries (daemon) |

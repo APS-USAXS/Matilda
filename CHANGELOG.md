@@ -7,6 +7,28 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added — MCP re-reduction tools (2026-12-18)
+
+- `matilda-mcp` now has `matilda_list_files`, `matilda_inspect_file`,
+  `matilda_find_blanks`, `matilda_describe_parameters`, `matilda_reduce`
+  and `matilda_compare_reductions` (nine tools in all).
+- `matilda/rereduce.py`: copy-mode re-reduction into
+  `<folder>_rereduced[/<tag>]`; originals byte-identical (tested). Records
+  `matilda-mcp`, the agent's note, the MCP client, the source file and the
+  previous blank. Server settings `MATILDA_DATA_ROOT`,
+  `MATILDA_OUTPUT_ROOT`, `MATILDA_MCP_MAX_FILES` (default 20),
+  `MATILDA_MCP_ALLOW_IN_PLACE`. See `docs/mcp.md`.
+
+### Fixed — fly-scan and step-scan blanks mixed (2026-12-18)
+
+- The reduction GUI treated USAXS fly-scan and step-scan blanks as
+  interchangeable (a blank assigned on the other tab, or the nearest blank
+  of the other kind in auto mode), but the converters read the blank with
+  the sample's own importer and fail with `KeyError` in both directions.
+  Blanks are now taken only from the sample's own technique; a case that
+  used to crash now reduces with a valid blank or without one. Results
+  that reduced before are unchanged.
+
 ### Added — scan facts, blank candidates, reduction comparison (2026-12-18)
 
 - `matilda/scan_info.py`: what a scan file says about itself (technique,

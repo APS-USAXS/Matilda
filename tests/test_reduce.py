@@ -102,10 +102,14 @@ def test_resolve_blank(testdata_dir, tmp_path):
     sample, blank = _stage(testdata_dir, usaxs, FLY_SAMPLE, FLY_BLANK)
     folder = str(usaxs)
     files = [(folder, sample), (folder, blank)]
-    assigned = {"StepScan": ("/x", "AirBlank_0001.h5")}
-    # an assigned USAXS blank is used across fly/step, in both modes, never "auto"
-    assert rd.resolve_blank("Flyscan", folder, sample, assigned=assigned) == \
-        ("/x", "AirBlank_0001.h5", False)
+    # an assigned blank is used in both modes and is never "auto"
+    assert rd.resolve_blank("Flyscan", folder, sample, mode=rd.BLANK_MODE_MANUAL,
+                            assigned={"Flyscan": ("/x", "Blank_0001.h5")}) == \
+        ("/x", "Blank_0001.h5", False)
+    # a step-scan blank is not used for a fly scan (the converter cannot read it)
+    assert rd.resolve_blank("Flyscan", folder, sample, mode=rd.BLANK_MODE_MANUAL,
+                            assigned={"StepScan": ("/x", "AirBlank_0001.h5")}) == \
+        (None, None, False)
     # manual without an assignment: no blank
     assert rd.resolve_blank("Flyscan", folder, sample, candidates=files,
                             mode=rd.BLANK_MODE_MANUAL) == (None, None, False)

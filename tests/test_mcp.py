@@ -51,6 +51,9 @@ def server():
 
 def test_tool_groups_are_frozen():
     assert tools.TOOL_GROUPS == {
+        "discovery": ("matilda_list_files", "matilda_inspect_file", "matilda_find_blanks"),
+        "reduce": ("matilda_describe_parameters", "matilda_reduce"),
+        "review": ("matilda_compare_reductions",),
         "instrument": ("matilda_instrument_status", "matilda_fitness_report"),
         "scans": ("matilda_list_scans",),
     }

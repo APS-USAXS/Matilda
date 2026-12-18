@@ -1,14 +1,15 @@
 # Matilda MCP server (`matilda-mcp`)
 
 A local stdio [MCP](https://modelcontextprotocol.io) server that lets an AI
-agent (Claude Code, Claude Desktop, AIDA) use Matilda: check the instrument,
-look at tune scans, and — in the next slice — re-reduce data for a user. It
+agent (Claude Code, Claude Desktop, AIDA) use Matilda: re-reduce data for a
+user (another blank, thickness, Qmin, desmearing method), check the
+instrument, and look at tune scans. It
 follows the conventions of `pyirena-mcp` and `bernardyn-mcp`: `matilda_`
 tool prefix, stdout for the protocol, logging on stderr, failures returned
 as `{"error", "code", "suggestion"}`. Design: [`plans/mcp_server.md`](../plans/mcp_server.md).
 
-**Status:** first slice — the read-only instrument and scan tools. The
-re-reduction tools (`matilda_reduce` and friends) are next.
+**Status:** all nine planned tools work. Still to come: the agent skills
+for re-reduction and AIDA's Matilda preset.
 
 ## Install
 
@@ -52,16 +53,53 @@ variables are usually already set and the block can be left out.
 
 | Group | Tool | Does |
 |---|---|---|
+| discovery | `matilda_list_files(folder, technique, limit)` | Scan files in a folder, newest first: technique, scan number, energy, chain, reduced?, blank used, who reduced it |
+| discovery | `matilda_inspect_file(path)` | One file in full: metadata, reduction provenance, reduced Q range, re-reduced copies |
+| discovery | `matilda_find_blanks(path, search_folders)` | Candidate blanks: minutes from the sample, energy, chain, daemon's choice, blank in use, problems and warnings (no ranking) |
+| reduce | `matilda_describe_parameters(technique)` | Parameter names, types, defaults, units, choices |
+| reduce | `matilda_reduce(paths, note, blank_path, parameters, per_file_parameters, tag, in_place)` | **Writes files.** Re-reduce up to 20 files in copy mode; `note` required |
+| review | `matilda_compare_reductions(path_a, path_b, smeared)` | Ratio overall and per Q decade, points beyond 2σ, provenance differences |
 | instrument | `matilda_instrument_status(group, components, include_readings)` | Judge the instrument from live EPICS: `beam`, `energy`, `flux` or `all` (12 components). Findings carry status, message, value, limits, PVs |
 | instrument | `matilda_fitness_report()` | The front-to-back report as Markdown, with status and problems. Never written anywhere by Matilda |
 | scans | `matilda_list_scans(plans, hours, limit)` | Recent tune / find scans from Tiled: instrument centroid, FWHM, SNR, good/bad verdict and reason; warns when energies differ |
 
-All three are read-only. The instrument tools need Channel Access (see
+Only `matilda_reduce` writes. The instrument tools need Channel Access (see
 [instrument-checks.md](instrument-checks.md)); the scan tool needs Tiled
 (APS network or VPN).
 
-Error codes: `BAD_ARGUMENT`, `TILED_UNREACHABLE`, `TILED_AUTH`, `DEFINITION`
-(bad instrument override file), `NOT_FOUND`, `PATH_OUTSIDE_ROOT`, `INTERNAL`.
+### Re-reduction in copy mode
+
+`matilda_reduce` never changes the originals. It copies each scan file (and
+its blank) into a sibling folder and reduces the copy:
+
+```
+<user folder>/usaxs/S12_0042.h5                 untouched
+<user folder>/usaxs_rereduced/S12_0042.h5       raw copy + new reduction
+<user folder>/usaxs_rereduced/<tag>/S12_0042.h5 an alternative (tag="lake", ...)
+```
+
+Every copy records that an AI agent reduced it: `reduction_client =
+matilda-mcp`, `agent_reduced = 1`, `reduction_note` (the agent's reason),
+`mcp_client`, `source_file`, and what the original's reduction used
+(`previous_blank_file`, `previous_reduction_date`). An explicit blank is
+checked first: a different technique (even fly vs step scan) or counting
+chain refuses the run; a different energy is a warning in the result.
+
+### Server settings (environment)
+
+| Variable | Meaning |
+|---|---|
+| `MATILDA_DATA_ROOT` | Reads and copies must stay inside this folder (set it to the user or experiment folder, so the sibling `_rereduced` folder is inside too) |
+| `MATILDA_OUTPUT_ROOT` | Put the `<folder>_rereduced` copies here instead of next to the originals |
+| `MATILDA_MCP_MAX_FILES` | Most files per `matilda_reduce` call (default 20; one reduction takes about 0.5–2 s) |
+| `MATILDA_MCP_ALLOW_IN_PLACE` | `1` lets `in_place=true` reduce the originals, as the GUI does (beamline staff only) |
+
+Error codes: `BAD_ARGUMENT`, `NOTE_REQUIRED`, `TOO_MANY_FILES`,
+`IN_PLACE_DISABLED`, `BLANK_INCOMPATIBLE`, `FILE_BUSY` (modified in the last
+10 s), `UNKNOWN_TECHNIQUE`, `REDUCTION_FAILED`, `PATH_OUTSIDE_ROOT`,
+`NOT_FOUND`, `TILED_UNREACHABLE`, `TILED_AUTH`, `DEFINITION` (bad
+instrument override file), `INTERNAL`. In `matilda_reduce`, a failure of one
+file is reported in its result and does not stop the others.
 An instrument result with status `unreachable` is not an error: the tool
 worked, the PVs could not be read.
 

@@ -116,6 +116,7 @@ class ReductionWorker(QThread):
 
         Manual mode uses only the assigned blank; auto mode (default) falls
         back to the daemon's nearest-preceding rule over the loaded files.
+        Only blanks of the sample's own technique are used.
         """
         bp, bf, auto = resolve_blank(
             technique, path, filename, assigned=self._blanks, candidates=self._all_files,

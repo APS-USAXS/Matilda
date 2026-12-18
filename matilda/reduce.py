@@ -220,14 +220,18 @@ def resolve_blank(technique: str, path: str, filename: str, *,
                   assigned: Mapping[str, tuple[str, str] | None] | None = None,
                   candidates: Iterable[tuple[str, str]] = (),
                   mode: str = BLANK_MODE_AUTO) -> tuple[str | None, str | None, bool]:
-    """Choose the blank for one sample, as the GUI always has.
+    """Choose the blank for one sample.
 
-    1. A blank assigned to this technique (``assigned[technique]``); USAXS
-       blanks are cross-compatible, so a Flyscan may use a StepScan blank
-       and vice versa.
+    1. A blank assigned to this technique (``assigned[technique]``).
     2. In auto mode only: the daemon's rule (``findProperBlankScan``, nearest
        preceding scan in the same user folder) over ``candidates`` whose name
-       contains "blank" and whose technique is compatible.
+       contains "blank" and whose technique is the sample's.
+
+    Blanks must be the sample's own technique. The GUI used to treat USAXS
+    fly-scan and step-scan blanks as interchangeable, but the converters read
+    the blank with the sample's importer and fail on the other kind
+    (``KeyError`` in both directions, found 2026-12-18), so that fallback
+    only ever crashed the reduction.
 
     Returns:
         (blank_path, blank_filename, auto_selected); (None, None, False) when
@@ -235,19 +239,14 @@ def resolve_blank(technique: str, path: str, filename: str, *,
     """
     from .supportFunctions import findProperBlankScan
 
-    assigned = assigned or {}
-    blank = assigned.get(technique)
-    if not blank and technique in USAXS_TECHNIQUES:
-        other = STEPSCAN if technique == FLYSCAN else FLYSCAN
-        blank = assigned.get(other)
+    blank = (assigned or {}).get(technique)
     if blank:
         return blank[0], blank[1], False
     if "manual" in mode.lower():
         return None, None, False
 
-    compatible = set(USAXS_TECHNIQUES) if technique in USAXS_TECHNIQUES else {technique}
     blank_candidates = [(p, f) for p, f in candidates
-                        if "blank" in f.lower() and detect_technique(p, f) in compatible]
+                        if "blank" in f.lower() and detect_technique(p, f) == technique]
     if blank_candidates:
         bp, bf = findProperBlankScan(path, filename, blank_candidates)
         if bp is not None and bf is not None:

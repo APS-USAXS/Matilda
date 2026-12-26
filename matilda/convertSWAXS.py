@@ -22,7 +22,10 @@
 
 
 import numpy as np
-from pyFAI.integrator.azimuthal import AzimuthalIntegrator
+try:
+    from pyFAI.integrator.azimuthal import AzimuthalIntegrator
+except ImportError:     # pyFAI before the integrator package (pre-2024)
+    from pyFAI.azimuthalIntegrator import AzimuthalIntegrator
 import h5py
 import os
 import logging
@@ -292,7 +295,7 @@ def importADData(path, filename):
             #metadata
             instrument_group = hdf_file['/entry/instrument']
             instrument_dict = read_group_to_dict(instrument_group)
-            del instrument_dict['detector']['data']
+            instrument_dict.get('detector', {}).pop('data', None)   # not always present
             #metadata
             keys_to_keep = AD_METADATA_KEYS
             metadata_group = hdf_file['/entry/Metadata']

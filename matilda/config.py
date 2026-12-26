@@ -69,11 +69,12 @@ DEFAULTS: dict = {
     "tiled_server": "auto",
     "tiled_port": 8000,
     "tiled_catalog": "usaxs_MongoDB",
-    "tiled_timeout_s": 10,
+    "tiled_timeout_s": 10.0,
     "days_to_look_back": 1,
     "days_to_look_back_blanks": 5,
     "days_to_look_back_tunes": 1,
     "images_in_graphs": 10,
+    "scans_to_check": 50,
     "tunes_to_show": 5,
     # --- Tiled client (tiled_client.py) and scan viewer (scan_data.py) ---
     "tiled_url": "",
@@ -105,6 +106,8 @@ HELP: dict = {
     "days_to_look_back_blanks": "How many days back the daemon searches for blanks.",
     "days_to_look_back_tunes": "How many days back the daemon searches for tune scans.",
     "images_in_graphs": "Number of most recent scans shown in each web plot.",
+    "scans_to_check": "Number of most recent scans per plan the daemon checks each cycle; any "
+                      "of them not reduced yet is reduced (never fewer than images_in_graphs).",
     "tunes_to_show": "Number of tune curves per tune plot (keep <= 10).",
     "tiled_url": "Full Tiled base URL, e.g. 'https://tiled.example.org'. Empty = built from "
                  "tiled_server and tiled_port (http).",
@@ -128,6 +131,24 @@ HELP: dict = {
 
 # Keys whose value may also be null.
 _NULLABLE = {"image_path"}
+
+# Smallest accepted value of numeric keys (inclusive); 0 days = all time.
+_MINIMUM = {
+    "tiled_port": 1, "tiled_timeout_s": 0.1, "days_to_look_back": 0,
+    "days_to_look_back_blanks": 0, "days_to_look_back_tunes": 0, "images_in_graphs": 1,
+    "scans_to_check": 1, "tunes_to_show": 1, "tiled_min_interval_s": 0.0,
+    "scan_viewer_max_curves": 1, "scan_viewer_max_runs": 1, "energy_tolerance_keV": 0.0,
+    "tune_verdict_snr_min": 0.0, "tune_verdict_fwhm_max_fraction": 0.0,
+    "tune_verdict_edge_fraction": 0.0,
+}
+
+# Problems found by the last load_config() call.  The daemon logs them again
+# once its log file is set up (load_config runs at import, before that).
+CONFIG_PROBLEMS: list = []
+
+# A named logger: unlike logging.warning(), it never calls basicConfig() on
+# the root logger, which would make the daemon's own basicConfig a no-op.
+_log = logging.getLogger(__name__)
 
 # Keys restricted to a set of values.
 _CHOICES = {"tiled_auth": {"none", "api_key", "password", "oidc"}}
@@ -153,10 +174,17 @@ def _valid(key, value) -> bool:
     if isinstance(default, bool):
         return isinstance(value, bool)
     if isinstance(default, int):
-        return isinstance(value, int) and not isinstance(value, bool)
+        if not (isinstance(value, int) and not isinstance(value, bool)):
+            return False
+        return key not in _MINIMUM or value >= _MINIMUM[key]
     if isinstance(default, float):
-        return isinstance(value, (int, float)) and not isinstance(value, bool)
-    return isinstance(value, type(default))
+        if not (isinstance(value, (int, float)) and not isinstance(value, bool)):
+            return False
+    elif not isinstance(value, type(default)):
+        return False
+    if key in _MINIMUM and value < _MINIMUM[key]:
+        return False
+    return True
 
 
 def load_config(path: str | None = None) -> dict:
@@ -167,26 +195,32 @@ def load_config(path: str | None = None) -> dict:
     """
     path = path or config_path()
     cfg = copy.deepcopy(DEFAULTS)      # scan_plans is mutable; never share it
+    CONFIG_PROBLEMS.clear()
+
+    def problem(message):
+        CONFIG_PROBLEMS.append(message)
+        _log.warning(message)
+
     if not os.path.isfile(path):
         return cfg
     try:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, ValueError) as exc:
-        logging.error(f"Matilda config {path} could not be read ({exc}); using defaults.")
+        problem(f"Matilda config {path} could not be read ({exc}); using defaults.")
         return cfg
     if not isinstance(data, dict):
-        logging.error(f"Matilda config {path} is not a JSON object; using defaults.")
+        problem(f"Matilda config {path} is not a JSON object; using defaults.")
         return cfg
     for key, value in data.items():
         if key.startswith("_"):
             continue
         if key not in DEFAULTS:
-            logging.warning(f"Matilda config {path}: unknown key {key!r} ignored.")
+            problem(f"Matilda config {path}: unknown key {key!r} ignored.")
             continue
         if not _valid(key, value):
-            logging.warning(f"Matilda config {path}: {key}={value!r} has the wrong type; "
-                            f"using the default {DEFAULTS[key]!r}.")
+            problem(f"Matilda config {path}: {key}={value!r} has the wrong type or is out of "
+                    f"range; using the default {DEFAULTS[key]!r}.")
             continue
         cfg[key] = value
     return cfg
@@ -210,10 +244,10 @@ def ensure_config_file(path: str | None = None) -> str | None:
             f.write("\n")
         os.replace(tmp, path)
     except OSError as exc:
-        logging.warning(f"Could not write the default Matilda config to {path} ({exc}); "
-                        "built-in defaults are used.")
+        _log.warning(f"Could not write the default Matilda config to {path} ({exc}); "
+                     "built-in defaults are used.")
         return None
-    logging.info(f"Wrote default Matilda config to {path}.")
+    _log.info(f"Wrote default Matilda config to {path}.")
     return path
 
 

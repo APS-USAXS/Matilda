@@ -49,6 +49,9 @@ dependencies = [
     "h5py",
     "matplotlib",       # used in plotData.py; target for replacement with pyqtgraph
     "numpy",
+    # No floor on purpose: convertSWAXS imports AzimuthalIntegrator from
+    # pyFAI.integrator.azimuthal and falls back to the pre-2024 module, so an
+    # older pyFAI on a server does not stop the daemon at import.
     "pyFAI",
     "requests",
     "scipy",
@@ -105,6 +108,7 @@ all = [
     "PySide6>=6.4,<6.8",  # 6.8+ requires GLIBC 2.32; RHEL 8 only has GLIBC 2.28
     "pyqtgraph>=0.13.7",  # same floor as [gui]
     "pyepics",
+    "mcp>=1.0.0,<2.0",    # same pin as [mcp]
     "pytest",
     "pytest-cov",
     "ruff",

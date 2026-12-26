@@ -27,10 +27,36 @@ TODO: plotUSAXSResults has an off-by-one indentation on the second plot
       block (lines starting with '   # Get plot styling' after first plt.close()).
       Functionally correct but visually misleading.
 """
-import matplotlib.pyplot as plt
+import functools
 import logging
 import os
 import datetime
+import sys
+
+import matplotlib
+# Headless daemon: never let a leaked DISPLAY pick a GUI backend (D11).  Only
+# when pyplot is not loaded yet, so a process that already chose a backend
+# (an interactive session) is left alone.
+if "matplotlib.pyplot" not in sys.modules:
+    matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+
+
+def _closes_figures(func):
+    """Close every figure the wrapped plot function opened, even when it fails.
+
+    Without this, a failing plot left its figure open; on the daemon that
+    accumulated (40 failures ~ 700 MB) (D7).
+    """
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        before = set(plt.get_fignums())
+        try:
+            return func(*args, **kwargs)
+        finally:
+            for num in set(plt.get_fignums()) - before:
+                plt.close(num)
+    return wrapper
 
 
 
@@ -45,6 +71,7 @@ PLOT_LINESTYLES = ['-', '--', '-.', ':']
 
 
 
+@_closes_figures
 def plotUSAXSResults(ListOfresults, imagePath, isFlyscan=True):
     """Save USAXS / step-scan summary plots to JPEG files.
 
@@ -165,6 +192,7 @@ def plotUSAXSResults(ListOfresults, imagePath, isFlyscan=True):
 
 
 
+@_closes_figures
 def plotSWAXSResults(ListOfresults, imagePath, isSAXS=True):
     """Save SAXS or WAXS summary plots to JPEG files.
 
@@ -335,6 +363,7 @@ def get_usaxs_cal_plot_style():
     }
 
 
+@_closes_figures
 def plotTuneResults(ListOfTuneResults, imagePath, plan_name):
     """Save a live tuning-curve plot (detector counts vs motor position) to JPEG.
 

@@ -10,8 +10,19 @@
 ## Overview
 
 Matilda runs as a polling loop (5 s sleep between cycles) on `usaxscontrol.xray.aps.anl.gov`.
-Every cycle it queries the Tiled server for new scan data, reduces any new files
-to calibrated I(Q) curves, and saves JPEG summary plots to a web-visible directory.
+Every cycle it queries the Tiled server for the most recent scans of each plan
+(`scans_to_check`, default 50, see [configuration.md](configuration.md)), reduces
+every one not reduced yet to calibrated I(Q) curves, and saves JPEG summary plots
+of the newest `images_in_graphs` scans to a web-visible directory.
+
+A scan whose reduction fails (file not yet flushed, locked by another program, a
+Tiled blank query that came back empty) is retried on the following cycles, at
+most 3 times per service session.  Older scans that already hold a reduced entry
+when the service starts are not reduced again.
+
+`systemctl stop/restart` (SIGTERM) lets the daemon finish the file it is writing
+and exit; a running pynika/pyirena subprocess is stopped together with the
+Python process that `conda run` started.
 
 Three optional scripting integrations extend the daemon without any code changes —
 they are activated by configuration files placed in the data folders:
@@ -38,7 +49,12 @@ When Matilda detects a scan whose filename contains `AgBehenateLaB6`
 (case-insensitive) it automatically runs pynika to recalibrate the SAXS or
 WAXS detector geometry and push results to EPICS PVs before reducing the file.
 
-Calibration runs at most once per file per service session.
+Only the **newest** calibrant frame in the scan list is calibrated, so an older
+frame (taken before an SDD or energy change) can never overwrite the PVs after a
+newer one.  Calibration runs at most once per frame per service session (a
+failed run is retried up to 3 times).  A calibrant frame already present when
+the service starts is **not** re-run, so a restart does not push old geometry
+again; the log says so — run pynika by hand if that frame was never applied.
 Separate tracking sets are kept for SAXS and WAXS.
 
 ```
@@ -90,7 +106,9 @@ Timeout: 300 seconds
 
 Blank files (filename containing "blank") are always skipped.  Each file is
 analyzed at most once per service session, tracked by bounded in-memory sets
-(max 100 entries per technique).
+(max 100 entries per technique).  `fit_pyirena` reports failures in its return
+value, so the daemon's snippet converts them to a non-zero exit code; a failed
+analysis is logged as a failure and retried up to 3 times.
 
 ---
 
@@ -130,6 +148,7 @@ differ between USAXS and SAXS measurements of the same sample.
 | `Sample1_55C_10min_1234.h5` | `Sample1_58C_11min_1234.hdf` | Yes (`Sample1` + `1234`) |
 | `Sample1_55C_10min_1234.h5` | `Sample2_55C_10min_1234.hdf` | No (prefix differs) |
 | `Sample1_55C_10min_1234.h5` | `Sample1_55C_10min_1235.hdf` | No (scan number differs) |
+| `Water_0045.h5` | `Water_0045.hdf` | Yes (`Water` + `0045`, no middle part needed) |
 
 ### When merging is triggered
 
@@ -169,9 +188,10 @@ Timeout: 300 seconds
 ### Tracking and memory
 
 Each USAXS+SAXS pair is merged at most once per service session, tracked by a
-bounded in-memory set (max 100 entries).  Failed merges are also recorded — they
-are not retried.  When the set exceeds 100 entries, the oldest entry is evicted;
-re-merging an evicted pair is harmless (the output file is overwritten).
+bounded in-memory set (max 100 entries).  A failed merge (including one that
+`merge_data` reports as unsuccessful) is retried up to 3 times per session.
+When the set exceeds 100 entries, the oldest entry is evicted; re-merging an
+evicted pair is harmless (the output file is overwritten).
 
 ### merge_config.json format
 

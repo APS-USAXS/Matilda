@@ -88,8 +88,7 @@ dependencies:
 
   - pip
   - pip:
-    # pyepics is not on conda-forge, must come from pip.
-    - pyepics           # EPICS Channel Access for Beamline Survey motor control
-    # NOTE: 'six' (imported in hdf5code.py) is a transitive dependency of
-    # h5py and will be present automatically — do NOT add it explicitly.
-    # It should be removed from hdf5code.py (see BUG-02 in matilda/__init__.py).
+    # pyepics from pip: Beamline Survey motor control (sample-plate editor) and
+    # the instrument checks (matilda-instrument).  conda-forge also has it,
+    # and its libca is the more reliable one if pip's gives CA trouble.
+    - pyepics

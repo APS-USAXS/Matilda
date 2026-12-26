@@ -1987,7 +1987,7 @@ class BeamlineSurveyDialog(QDialog):
         if not EPICS_AVAILABLE:
             return
         sx = _epics_read(PV_SX_RBV)
-        sy = _epics_read(PV_SY_RBV)
+        sy = _epics_read(PV_SY_RBV) if sx is not None else None
         if sx is None or sy is None:
             self._status_lbl.setText("EPICS: cannot read SX/SY readback - nothing saved")
             return
@@ -2030,12 +2030,13 @@ class BeamlineSurveyDialog(QDialog):
             src = ((PV_USAXS_HSLIT, PV_USAXS_VSLIT, PV_USAXS_HGSLIT, PV_USAXS_VGSLIT)
                    if mode == "usaxs" else
                    (PV_SAXS_HSLIT, PV_SAXS_VSLIT, PV_SAXS_HGSLIT, PV_SAXS_VGSLIT))
-            vals = [_epics_read(pv) for pv in src]
-            missing = [pv for pv, val in zip(src, vals, strict=True) if val is None]
-            if missing:
-                self._status_lbl.setText(
-                    f"Slits not changed: cannot read {', '.join(missing)}")
-                return
+            vals = []
+            for pv in src:               # stop at the first failure: no stacked timeouts
+                val = _epics_read(pv)
+                if val is None:
+                    self._status_lbl.setText(f"Slits not changed: cannot read {pv}")
+                    return
+                vals.append(val)
             h, v, hg, vg = vals
         self._put_all([(PV_C1M8, h), (PV_GSLIT1H, hg), (PV_C1M7, v), (PV_GSLIT1V, vg)],
                       f"{mode} slits H={h:.3f} V={v:.3f}, guard H={hg:.3f} V={vg:.3f}")

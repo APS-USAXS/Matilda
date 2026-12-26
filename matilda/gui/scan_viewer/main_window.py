@@ -81,6 +81,9 @@ class ScanViewerWindow(QMainWindow):
         self._job: ScanJob | None = None
         self._job_mode = ""
         self._pending_fetch = False
+        # uids requested without usable data, or declined in "Many downloads";
+        # not requested again until a manual Refresh (review S4).
+        self._attempted: set[str] = set()
         self._closing = False
         self._server_job: ServerCheckJob | None = None
 
@@ -165,6 +168,9 @@ class ScanViewerWindow(QMainWindow):
         self.table.model.set_scan(scan)
         self._replot_timer.start()
 
+    def _on_no_data(self, uid: str) -> None:
+        self._attempted.add(uid)
+
     def _replot(self) -> None:
         scans = [s for s in (self.scan(u) for u in self.table.model.checked_uids()) if s]
         self.plots.show_scans(scans)
@@ -180,6 +186,7 @@ class ScanViewerWindow(QMainWindow):
         self._job, self._job_mode = job, mode
         job.runs_found.connect(self._on_runs_found)
         job.scan_ready.connect(self._on_scan)
+        job.no_data.connect(self._on_no_data)
         job.progress.connect(self._on_progress)
         job.failed.connect(self._on_failed)
         job.finished.connect(self._on_job_finished)     # QThread.finished: run() returned
@@ -196,6 +203,8 @@ class ScanViewerWindow(QMainWindow):
             if not auto:
                 QMessageBox.information(self, "No plans", "Check at least one plan.")
             return
+        if not auto:
+            self._attempted.clear()
         since, until = self.query.time_window()
         query = {"plan_names": plans, "since": since, "until": until,
                  "max_runs": self._cfg["scan_viewer_max_runs"]}
@@ -216,12 +225,17 @@ class ScanViewerWindow(QMainWindow):
         self._start_job(job, "auto" if auto else "refresh")
 
     def _fetch_missing(self) -> None:
-        """Download checked runs that have no data yet."""
+        """Download checked runs that have no data yet.
+
+        Runs already requested without usable data, and runs declined in the
+        "Many downloads" question, are skipped until a manual Refresh.
+        """
         if self._busy():
             self._pending_fetch = True
             return
+        checked = set(self.table.model.checked_uids())
         missing = [r for r in self.table.model.runs()
-                   if r.uid in set(self.table.model.checked_uids()) and not self._have(r.uid)]
+                   if r.uid in checked and not self._have(r.uid) and r.uid not in self._attempted]
         if not missing:
             return
         if len(missing) > CONFIRM_DOWNLOADS:
@@ -230,6 +244,9 @@ class ScanViewerWindow(QMainWindow):
                 f"Download {len(missing)} runs? This takes a while and loads the beamline "
                 "server. Consider 'Default' or 'Every n' instead.")
             if answer != QMessageBox.StandardButton.Yes:
+                self._attempted.update(r.uid for r in missing)
+                self.statusBar().showMessage(
+                    f"{len(missing)} runs not downloaded; Refresh to ask again.", 10000)
                 return
         job = ScanJob(self._client_factory, self._registry, runs=missing,
                       thresholds=self._thresholds, parent=self)
@@ -244,6 +261,7 @@ class ScanViewerWindow(QMainWindow):
             for run in runs:
                 if run.finished and run.uid in running:
                     self._live.pop(run.uid, None)
+                    self._attempted.discard(run.uid)      # may have data now
             changed = self.table.model.merge_runs(runs, check_new=True)
             self.statusBar().showMessage(
                 f"Auto-refresh {time.strftime('%H:%M:%S')}: {len(changed)} new or "
@@ -271,6 +289,7 @@ class ScanViewerWindow(QMainWindow):
         self._progress.setFormat(f"{done}/{total} runs")
 
     def _on_failed(self, message: str) -> None:
+        self._pending_fetch = False         # no follow-up job after a failure (review S3)
         self.statusBar().showMessage(message.splitlines()[0], 15000)
         if self._job_mode != "auto":
             QMessageBox.warning(self, "Tiled", message)
@@ -290,6 +309,7 @@ class ScanViewerWindow(QMainWindow):
             self._fetch_missing()
 
     def _on_cancel(self) -> None:
+        self._pending_fetch = False         # cancel means no follow-up job (review S3)
         if self._job is not None:
             self._job.cancel()
             self.statusBar().showMessage("Cancelling after the current request…")

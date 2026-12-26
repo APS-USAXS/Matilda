@@ -370,3 +370,133 @@ def test_auto_refresh_picks_up_run_that_was_running(app):
         win.close()
     finally:
         RunningSession.running = set()
+
+
+class FlakySession(ManifestSearchSession):
+    """Search works; data requests of the uids in ``no_data`` give 404 (no usable
+    data), those in ``down`` fail as if the server went away.  Requests are
+    counted per uid across all clients (each job builds its own session)."""
+
+    no_data: set = set()
+    down: bool = False
+    delay: float = 0.0
+    requests: dict = {}
+
+    def get(self, url, params=None, timeout=None):
+        if "/primary/data" in url and "/node/full/" in url:
+            import requests as rq
+            uid = url.split(f"/node/full/{CAT}/")[1].split("/")[0]
+            FlakySession.requests[uid] = FlakySession.requests.get(uid, 0) + 1
+            time.sleep(self.delay)
+            if self.down:
+                raise rq.ConnectionError("refused")
+            if uid in self.no_data:
+                return Resp(404, {"detail": f"No such entry: {uid}/primary"})
+        return super().get(url, params, timeout)
+
+
+@pytest.fixture
+def flaky():
+    FlakySession.no_data, FlakySession.down = set(), False
+    FlakySession.delay, FlakySession.requests = 0.0, {}
+    yield FlakySession
+    FlakySession.no_data, FlakySession.down = set(), False
+    FlakySession.delay, FlakySession.requests = 0.0, {}
+
+
+def test_cancel_and_failure_clear_pending_fetch(app):
+    """S3: _on_cancel and _on_failed drop a queued follow-up download."""
+    win = make_window(app)
+    win._pending_fetch = True
+    win._on_cancel()
+    assert not win._pending_fetch
+    win._pending_fetch = True
+    win._job_mode = "auto"                                # no dialog
+    win._on_failed("Tiled error: test")
+    assert not win._pending_fetch
+    win.close()
+
+
+def test_server_failure_mid_download_shows_one_error(app, monkeypatch, flaky):
+    """S3: a failed refresh does not start a second job (and a second dialog)."""
+    shown = []
+    monkeypatch.setattr(mw.QMessageBox, "warning", lambda *a, **k: shown.append(a[2]))
+    flaky.down = True
+    win = make_window(app, session_cls=flaky)
+    starts = []
+    start_job = win._start_job
+    win._start_job = lambda job, mode: (starts.append(mode), start_job(job, mode))
+    win.refresh()
+    wait_idle(app, win)
+    assert len(shown) == 1 and "not reachable" in shown[0]
+    assert starts == ["refresh"]
+    win.close()
+
+
+def test_cancel_during_refresh_is_honoured(app, flaky):
+    """S3: cancelling a refresh does not start a download job for the rest."""
+    flaky.delay = 0.05
+    win = make_window(app, session_cls=flaky)
+    starts = []
+    start_job = win._start_job
+    win._start_job = lambda job, mode: (starts.append(mode), start_job(job, mode))
+    win.refresh()
+    end = time.monotonic() + 5
+    while not win._pending_fetch and time.monotonic() < end:   # runs listed, download queued
+        app.processEvents()
+        time.sleep(0.005)
+    assert win._pending_fetch
+    win._on_cancel()
+    wait_idle(app, win)
+    assert starts == ["refresh"]
+    checked = win.table.model.checked_uids()
+    assert sum(1 for u in checked if win.scan(u) is None) > 0    # really stopped early
+    win.close()
+
+
+def test_runs_without_data_are_not_requested_again(app, flaky):
+    """S4: a run that gave no data is skipped by later checkbox changes until Refresh."""
+    empty = uid_of("tune_ar", 4325)
+    flaky.no_data = {empty}
+    win = make_window(app, session_cls=flaky)
+    win.refresh()
+    wait_idle(app, win)
+    assert empty in win.table.model.checked_uids() and win.scan(empty) is None
+    assert flaky.requests[empty] == 1
+    aborted = uid_of("tune_ar", 1558)
+    win.table.model.set_checked(win.table.model.checked_uids() + [aborted])
+    wait_idle(app, win)
+    assert win.scan(aborted) is not None
+    assert flaky.requests[empty] == 1                        # not asked again
+    win.table._none()
+    win.table._all()
+    wait_idle(app, win)
+    assert flaky.requests[empty] == 1
+    win.refresh()                                            # manual Refresh resets
+    wait_idle(app, win)
+    assert flaky.requests[empty] == 2
+    win.close()
+
+
+def test_declined_downloads_are_not_asked_again(app, monkeypatch, flaky):
+    """S4: runs declined in "Many downloads" are not offered again on the next click."""
+    asked = []
+
+    def question(*args, **kwargs):
+        asked.append(args[2])
+        return mw.QMessageBox.StandardButton.No
+
+    monkeypatch.setattr(mw.QMessageBox, "question", question)
+    monkeypatch.setattr(mw, "CONFIRM_DOWNLOADS", 0)
+    win = make_window(app, session_cls=flaky)
+    win.refresh()
+    wait_idle(app, win)
+    aborted = uid_of("tune_ar", 1558)
+    win.table.model.set_checked(win.table.model.checked_uids() + [aborted])
+    wait_idle(app, win)
+    assert len(asked) == 1 and win.scan(aborted) is None
+    win.table._none()
+    win.table._all()
+    wait_idle(app, win)
+    assert len(asked) == 1 and aborted not in flaky.requests
+    win.close()

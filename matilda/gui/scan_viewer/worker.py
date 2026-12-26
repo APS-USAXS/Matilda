@@ -67,6 +67,8 @@ class ScanJob(QThread):
         runs_found(list, bool): runs from the search (newest first), and
             whether the list was cut at max_runs.
         scan_ready(object): one downloaded, analysed ``scan_data.Scan``.
+        no_data(str): uid of a run that was requested but gave no usable
+            data (``fetch_scan`` returned None).
         progress(int, int): downloads done, downloads planned.
         failed(str): the job stopped with this message.
         done(bool): finished; True if it ran to the end (not cancelled/failed).
@@ -74,6 +76,7 @@ class ScanJob(QThread):
 
     runs_found = Signal(object, bool)
     scan_ready = Signal(object)
+    no_data = Signal(str)
     progress = Signal(int, int)
     failed = Signal(str)
     done = Signal(bool)
@@ -122,6 +125,8 @@ class ScanJob(QThread):
                 if scan is not None:
                     scan.analyse(self._thresholds)
                     self.scan_ready.emit(scan)
+                else:
+                    self.no_data.emit(run.uid)
                 self.progress.emit(i, n)
         except Exception as exc:      # report every failure; never kill the GUI
             logger.warning("Scan viewer job failed", exc_info=True)

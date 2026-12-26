@@ -24,6 +24,7 @@ Core module: no Qt, no matplotlib.
 from __future__ import annotations
 
 import contextlib
+import math
 import logging
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
@@ -67,6 +68,10 @@ class ParamSpec:
         converter_name: Keyword of the converter function, when different.
         converter_names_by_technique: Technique-specific converter keywords
             (``npts`` is ``num_points`` for processFlyscan).
+        minimum, maximum: Allowed range of a number (None = no limit).
+        minimum_exclusive: The minimum itself is not allowed (> instead of >=).
+        not_nullable_for: Techniques for which None is not allowed even
+            though ``nullable`` is set (``npts`` on Flyscan).
     """
 
     name: str
@@ -80,6 +85,13 @@ class ParamSpec:
     defaults_by_technique: Mapping[str, Any] = field(default_factory=dict)
     converter_name: str | None = None
     converter_names_by_technique: Mapping[str, str] = field(default_factory=dict)
+    minimum: float | None = None
+    maximum: float | None = None
+    minimum_exclusive: bool = False
+    not_nullable_for: tuple[str, ...] = ()
+
+    def nullable_for(self, technique: str | None) -> bool:
+        return self.nullable and technique not in self.not_nullable_for
 
     def default_for(self, technique: str) -> Any:
         return self.defaults_by_technique.get(technique, self.default)
@@ -90,12 +102,17 @@ class ParamSpec:
 
     def describe(self, technique: str | None = None) -> dict[str, Any]:
         """JSON description, with the default for ``technique`` when given."""
-        return {
+        out = {
             "name": self.name, "type": self.kind, "unit": self.unit, "doc": self.doc,
             "default": self.default_for(technique) if technique else self.default,
-            "nullable": self.nullable, "choices": list(self.choices),
+            "nullable": self.nullable_for(technique), "choices": list(self.choices),
             "techniques": list(self.techniques),
         }
+        if self.minimum is not None:
+            out["exclusive_minimum" if self.minimum_exclusive else "minimum"] = self.minimum
+        if self.maximum is not None:
+            out["maximum"] = self.maximum
+        return out
 
 
 _U = USAXS_TECHNIQUES
@@ -105,52 +122,60 @@ REDUCTION_PARAMETERS: dict[str, ParamSpec] = {p.name: p for p in (
     # --- calibration, all techniques -------------------------------------------------
     ParamSpec("thickness", "float", None, _A,
               "Sample thickness to use instead of the value in the file; None = file's value. "
-              "Recorded in the reduced entry only; the raw file is never changed.",
+              "Recorded in the reduced entry only; the raw file is never changed. A value "
+              "<= 0 is replaced by 1 mm with a warning (Igor convention), not rejected.",
               unit="mm", nullable=True, converter_name="thickness_override"),
     ParamSpec("transmission_override", "float", None, _A,
               "Transmission to use instead of the measured one; None = measured.",
-              nullable=True),
+              nullable=True, minimum=0.0, minimum_exclusive=True, maximum=1.0),
     ParamSpec("use_mu", "bool", False, _A,
               "Calculate the thickness from the transmission and mu (absorption coefficient)."),
     ParamSpec("mu", "float", None, _A,
-              "Linear absorption coefficient for use_mu.", unit="1/cm", nullable=True),
+              "Linear absorption coefficient for use_mu.", unit="1/cm", nullable=True,
+              minimum=0.0, minimum_exclusive=True),
     ParamSpec("per_gram", "bool", False, _A,
               "Express intensity per gram (needs density)."),
     ParamSpec("density", "float", None, _A,
-              "Sample density for per_gram.", unit="g/cm3", nullable=True),
+              "Sample density for per_gram.", unit="g/cm3", nullable=True,
+              minimum=0.0, minimum_exclusive=True),
     # --- Q range / points --------------------------------------------------------------
     ParamSpec("qmin_override", "float", None, _U,
               "Lowest Q kept after blank subtraction; None = found automatically.",
-              unit="1/angstrom", nullable=True),
+              unit="1/angstrom", nullable=True, minimum=0.0, minimum_exclusive=True),
     ParamSpec("minQMinFindRatio", "float", 1.05, _U,
               "Sample/blank ratio above which data count as signal when Qmin is found "
-              "automatically."),
+              "automatically.", minimum=1.0),
     ParamSpec("npts", "int", None, (FLYSCAN, SAXS, WAXS),
               "Number of output points after rebinning; None = all points (SAXS/WAXS).",
               nullable=True, defaults_by_technique={FLYSCAN: 500},
-              converter_names_by_technique={FLYSCAN: "num_points"}),
+              converter_names_by_technique={FLYSCAN: "num_points"},
+              # Same range as the GUI spin boxes; a fly scan is always rebinned.
+              minimum=200, maximum=8000, not_nullable_for=(FLYSCAN,)),
     # --- desmearing (USAXS) ------------------------------------------------------------
     ParamSpec("desmear_method", "str", "abel", _U,
               "Slit-desmearing method: abel (truncated Abel, default), lake, lake_smooth, gp "
               "(Huang GP), gp_lake_mean.",
               choices=("abel", "lake", "lake_smooth", "gp", "gp_lake_mean")),
     ParamSpec("desmear_iter", "int", 20, _U,
-              "Maximum iterations of the Lake desmearing."),
+              "Maximum iterations of the Lake desmearing.", minimum=1, maximum=1000),
     ParamSpec("extrap_method", "str", "PowerLaw w flat", _U,
               "High-Q extrapolation used by desmearing.",
               choices=("PowerLaw w flat", "Power law", "Porod", "flat")),
     ParamSpec("extrap_qstart", "float", 0.15, _U,
-              "Q above which the high-Q extrapolation is fitted.", unit="1/angstrom"),
+              "Q above which the high-Q extrapolation is fitted.", unit="1/angstrom",
+              minimum=0.0, minimum_exclusive=True),
     ParamSpec("abel_auto_smooth", "bool", True, _U,
               "Abel: choose the smoothing width automatically (chi-squared against errors)."),
     ParamSpec("abel_smooth_w", "float", 0.05, _U,
-              "Abel: smoothing width when abel_auto_smooth is off.", unit="ln(1/angstrom)"),
+              "Abel: smoothing width when abel_auto_smooth is off.", unit="ln(1/angstrom)",
+              minimum=0.0, minimum_exclusive=True),
     ParamSpec("abel_num_mc", "int", 20, _U,
-              "Abel: Monte-Carlo repeats for the error estimate."),
+              "Abel: Monte-Carlo repeats for the error estimate.", minimum=1, maximum=1000),
     ParamSpec("gp_kernel", "str", "matern32", _U,
               "Huang GP: covariance kernel.", choices=("matern32", "rbf")),
     ParamSpec("gp_length_scale", "float", 0.5, _U,
-              "Huang GP: kernel length scale.", unit="decades"),
+              "Huang GP: kernel length scale.", unit="decades",
+              minimum=0.0, minimum_exclusive=True),
 )}
 
 # GUI-only keys that may appear in a parameter dict and are not converter
@@ -184,7 +209,13 @@ def check_parameters(technique: str, params: Mapping[str, Any]) -> dict[str, Any
         if technique not in spec.techniques:
             raise ValueError(f"parameter {name!r} does not apply to {technique} "
                              f"(only {', '.join(spec.techniques)})")
-        clean[name] = _check_value(spec, value)
+        clean[name] = _check_value(spec, value, technique)
+    # Cross-checks: a mode switched on without the number it needs used to be
+    # ignored silently (M2).
+    if clean.get("use_mu") and clean.get("mu") is None:
+        raise ValueError("use_mu is true but mu is not given")
+    if clean.get("per_gram") and clean.get("density") is None:
+        raise ValueError("per_gram is true but density is not given")
     return clean
 
 
@@ -328,11 +359,24 @@ def _check_technique(technique: str) -> None:
         raise ValueError(f"unknown technique {technique!r}; one of {list(ALL_TECHNIQUES)}")
 
 
-def _check_value(spec: ParamSpec, value: Any) -> Any:
+def _check_range(spec: ParamSpec, value: float) -> None:
+    if not math.isfinite(value):
+        raise ValueError(f"parameter {spec.name!r} must be a finite number")
+    if spec.minimum is not None:
+        too_small = value <= spec.minimum if spec.minimum_exclusive else value < spec.minimum
+        if too_small:
+            relation = ">" if spec.minimum_exclusive else ">="
+            raise ValueError(f"parameter {spec.name!r} must be {relation} {spec.minimum}")
+    if spec.maximum is not None and value > spec.maximum:
+        raise ValueError(f"parameter {spec.name!r} must be <= {spec.maximum}")
+
+
+def _check_value(spec: ParamSpec, value: Any, technique: str | None = None) -> Any:
     if value is None:
-        if spec.nullable:
+        if spec.nullable_for(technique):
             return None
-        raise ValueError(f"parameter {spec.name!r} may not be null")
+        raise ValueError(f"parameter {spec.name!r} may not be null"
+                         + (f" for {technique}" if spec.nullable else ""))
     if spec.kind == "bool":
         if not isinstance(value, bool):
             raise ValueError(f"parameter {spec.name!r} must be true or false")
@@ -340,10 +384,12 @@ def _check_value(spec: ParamSpec, value: Any) -> Any:
     if spec.kind == "int":
         if isinstance(value, bool) or not isinstance(value, int):
             raise ValueError(f"parameter {spec.name!r} must be an integer")
+        _check_range(spec, value)
         return value
     if spec.kind == "float":
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise ValueError(f"parameter {spec.name!r} must be a number")
+        _check_range(spec, float(value))
         return float(value)
     if not isinstance(value, str):
         raise ValueError(f"parameter {spec.name!r} must be a string")

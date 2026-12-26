@@ -183,6 +183,8 @@ def processStepscan(path, filename, blankPath=None, blankFilename=None, recalcul
                 Sample["CalibratedData"] = empty_calibrated_data()
         # Ensure all changes are written and close the HDF5 file
         hdf_file.flush()
+    # Uncalibrated result: still say who reduced it and why (M8).
+    Sample.setdefault("provenance", dict(provenance_extra or {}))
     # The 'with' statement will automatically close the file when the block ends
     saveNXcanSAS(Sample,path, filename)
     return Sample

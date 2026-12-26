@@ -168,6 +168,9 @@ def reduction_provenance(technique, Sample, *, thickness_override=None,
         prov.update(desmear_info or {})
     else:
         prov["num_points"] = num_points
+        # Constant added to the whole curve when it went negative
+        # (convertSWAXS.fixOversubtractedData); intensity units, 0 = none.
+        prov["oversubtraction_offset"] = c2.get("oversubtraction_offset")
     return prov
 
 

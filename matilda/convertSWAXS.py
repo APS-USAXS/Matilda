@@ -271,7 +271,9 @@ def process2Ddata(path, filename, blankPath=None, blankFilename=None, recalculat
 
         hdf_file.flush()
         # The 'with' statement will automatically close the file when the block ends
-    
+
+    # Uncalibrated result: still say who reduced it and why (M8).
+    Sample.setdefault("provenance", dict(provenance_extra or {}))
     saveNXcanSAS(Sample,path, filename)
     return Sample
 
@@ -280,8 +282,14 @@ def fixOversubtractedData(Sample):
     here we take 1D data Sample["CalibratedData"]["Intensity"] and fix them if they are negative
     '''
     minIntVal = Sample["CalibratedData"]["Intensity"].min()
+    offset = 0.0
     if minIntVal < 0:
-        Sample["CalibratedData"]["Intensity"] = Sample["CalibratedData"]["Intensity"] - 1.1*minIntVal
+        offset = float(-1.1*minIntVal)
+        Sample["CalibratedData"]["Intensity"] = Sample["CalibratedData"]["Intensity"] + offset
+        logging.warning(f"Calibrated intensity had negative values; whole curve lifted by "
+                        f"{offset:.4g} (recorded as sasnote oversubtraction_offset).")
+    # Recorded in the provenance, in the intensity's units (0 = not lifted).
+    Sample.setdefault("calib2DData", {})["oversubtraction_offset"] = offset
     return Sample
 
 def importADData(path, filename):

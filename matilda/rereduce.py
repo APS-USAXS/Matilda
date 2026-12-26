@@ -35,6 +35,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+import h5py
 import numpy as np
 
 from .blanks import DEFAULT_ENERGY_TOLERANCE_KEV, check_blank
@@ -42,6 +43,9 @@ from .reduce import CLIENT_MCP, capture_warnings, check_parameters, reduce_file,
 from .scan_info import read_scan_info
 
 REREDUCED_SUFFIX = "_rereduced"
+# Root attribute of every copy: absolute path of the original it was copied
+# from.  A copy is reused (or overwritten) only for the same original (M1).
+COPY_SOURCE_ATTR = "matilda_copy_source"
 BUSY_SECONDS = 10.0          # a file modified this recently may still be being written
 MAX_WARNINGS = 20
 
@@ -67,7 +71,16 @@ class FileResult:
 
 def output_folder(source_folder: str, tag: str | None = None,
                   output_root: str | None = None) -> str:
-    """Where the copies of files from ``source_folder`` go."""
+    """Where the copies of files from ``source_folder`` go.
+
+    Raises:
+        ValueError: ``tag`` is not a plain folder name (M8: validated here
+            too, not only in the MCP tool, so no caller can escape the
+            ``_rereduced`` folder).
+    """
+    if tag is not None and (not tag or tag in (".", "..") or os.sep in tag
+                            or (os.altsep and os.altsep in tag) or "/" in tag):
+        raise ValueError(f"tag {tag!r} must be a plain folder name")
     name = os.path.basename(os.path.normpath(source_folder)) + REREDUCED_SUFFIX
     parent = output_root or os.path.dirname(os.path.normpath(source_folder))
     folder = os.path.join(parent, name)
@@ -120,11 +133,12 @@ def rereduce_file(source: str, note: str, *, blank: str | None = None,
         else:
             target_folder = output_folder(folder, tag, output_root)
             os.makedirs(target_folder, exist_ok=True)
-            shutil.copy2(source, os.path.join(target_folder, name))
-            target_blank = _copy_blank(blank_path, target_folder) if blank_path else None
+            _copy_checked(source, target_folder, reuse=False)
+            target_blank = _copy_checked(blank_path, target_folder) if blank_path else None
         result.output = os.path.join(target_folder, name)
 
         extra = {"source_file": source, "mcp_client": mcp_client,
+                 "blank_source_file": os.path.abspath(blank_path) if blank_path else None,
                  "previous_blank_file": original.provenance.get("blank_file"),
                  "previous_reduction_date": original.provenance.get("date")}
         result.warnings = list(blank_warnings)
@@ -141,8 +155,14 @@ def rereduce_file(source: str, note: str, *, blank: str | None = None,
     except _Fail as exc:
         result.error = {"error": exc.message, "code": exc.code, "suggestion": exc.suggestion}
     except ValueError as exc:
-        result.error = {"error": str(exc), "code": "BAD_ARGUMENT",
-                        "suggestion": "Check the parameters with matilda_describe_parameters."}
+        # Only validation before the converter runs is a bad argument; a
+        # ValueError from inside a converter is a reduction failure (M8).
+        if result.output is None:
+            result.error = {"error": str(exc), "code": "BAD_ARGUMENT",
+                            "suggestion": "Check the parameters with matilda_describe_parameters."}
+        else:
+            result.error = {"error": f"ValueError: {exc}", "code": "REDUCTION_FAILED",
+                            "suggestion": "See warnings; try another blank or check the file."}
     except Exception as exc:  # noqa: BLE001 - one failed file must not stop a batch
         result.error = {"error": f"{type(exc).__name__}: {exc}", "code": "REDUCTION_FAILED",
                         "suggestion": "See warnings; try another blank or check the file."}
@@ -169,16 +189,55 @@ def _choose_blank(original, blank: str | None,
     candidates = [(folder, n) for n in sorted(os.listdir(folder))]
     bp, bf, auto = resolve_blank(original.technique, folder, original.filename,
                                  candidates=candidates)
-    return (os.path.join(bp, bf), auto, []) if bf else (None, False, [])
+    if not bf:
+        return None, False, []
+    # The automatic pick is checked like an explicit one (M6), but only
+    # warns: it is the same blank the daemon would use.
+    path = os.path.join(bp, bf)
+    try:
+        problems, warnings = check_blank(original, read_scan_info(bp, bf), energy_tolerance_keV)
+    except Exception as exc:  # noqa: BLE001 - a check must not block the daemon's own choice
+        problems, warnings = [], [f"could not be checked ({exc})"]
+    return path, auto, [f"blank: {w}" for w in problems + warnings]
 
 
-def _copy_blank(blank_path: str, target_folder: str) -> str:
-    """Copy the blank into the output folder unless an identical copy is there."""
-    target = os.path.join(target_folder, os.path.basename(blank_path))
-    if os.path.abspath(target) != os.path.abspath(blank_path):
-        if not (os.path.exists(target)
-                and os.path.getmtime(target) >= os.path.getmtime(blank_path)):
-            shutil.copy2(blank_path, target)
+def _copy_source(path: str) -> str | None:
+    """The original a copy was made from (COPY_SOURCE_ATTR), or None."""
+    try:
+        with h5py.File(path, "r") as f:
+            value = f.attrs.get(COPY_SOURCE_ATTR)
+    except OSError:
+        return None
+    if isinstance(value, bytes):
+        value = value.decode("utf-8", errors="replace")
+    return None if value is None else str(value)
+
+
+def _copy_checked(original: str, target_folder: str, reuse: bool = True) -> str:
+    """Copy *original* into *target_folder* and record where the copy came from.
+
+    A file of that name already there is replaced (or, with *reuse*, kept)
+    only when it was copied from the same original.  A copy of a DIFFERENT
+    original with the same name (scan numbers repeat between folders, and
+    with an output root two folders can share one output folder) is never
+    used or overwritten: that raises _Fail("NAME_CLASH") asking for a tag
+    (M1).  A copy without the attribute (Matilda <= 0.4.0) is replaced.
+    """
+    original = os.path.abspath(original)
+    target = os.path.join(target_folder, os.path.basename(original))
+    if os.path.abspath(target) == original:
+        return target
+    if os.path.exists(target):
+        source = _copy_source(target)
+        if source is not None and os.path.abspath(source) != original:
+            raise _Fail("NAME_CLASH",
+                        f"{target} is a copy of {source}, not of {original}.",
+                        "Use a tag (a separate subfolder) for this re-reduction.")
+        if reuse and source is not None:
+            return target
+    shutil.copy2(original, target)
+    with h5py.File(target, "a") as f:
+        f.attrs[COPY_SOURCE_ATTR] = original
     return target
 
 

@@ -37,6 +37,11 @@ _NXCANSAS_ITEMS = {"definition": "NXcanSAS"}
 _TIME_PATHS = ("entry/start_time", "entry/metadata/timeStamp", "entry/Metadata/StartTime")
 _SDD_PATHS = ("entry/Metadata/SDD",)            # area detectors only; USAXS diode distance is moot
 _TIME_FORMATS = ("%a %b %d %H:%M:%S %Y",)       # old WAXS frames: 'Tue Oct 18 14:16:18 2022'
+# Scaler-era WAXS frames carry this start time in EVERY file (an IOC value that
+# was never updated); the area detector's own frame time is used instead (M5).
+_STALE_TIMES = frozenset({"Tue Oct 18 14:16:18 2022"})
+_FRAME_TIME_PATH = "entry/Metadata/NDArrayTimeStamp"     # EPICS epoch seconds
+_EPICS_EPOCH_OFFSET_S = 631152000                        # 1990-01-01 minus 1970-01-01, UTC
 
 
 @dataclass(frozen=True)
@@ -94,7 +99,7 @@ def read_scan_info(path: str, filename: str) -> ScanInfo:
                 is_blank="blank" in filename.lower())
     try:
         with h5py.File(os.path.join(path, filename), "r") as f:
-            when = _parse_time(next((_text(f, p) for p in _TIME_PATHS if p in f), None))
+            when = _start_time(f)
             entry = reduced_entry(f)
             version = cached_reduction_version(f[entry]) if entry else None
             return ScanInfo(
@@ -112,7 +117,9 @@ def read_scan_info(path: str, filename: str) -> ScanInfo:
                 reduction_stale=(version != REDUCTION_VERSION) if entry else None,
                 provenance=_read_SASprocess(f, entry) if entry else {},
             )
-    except (OSError, KeyError, ValueError):
+    except (OSError, KeyError, ValueError, TypeError, AttributeError):
+        # TypeError/AttributeError: a group where a dataset is expected; one
+        # odd file must not fail a whole folder listing (M8).
         return ScanInfo(**base)
 
 
@@ -141,8 +148,19 @@ def read_reduced_curve(path: str, filename: str, smeared: bool = False) -> dict 
         return curve
 
 
+def _start_time(f: h5py.File) -> datetime.datetime | None:
+    """Start time from the first layout that has one; the frame time for stale WAXS files."""
+    text = next((_text(f, p) for p in _TIME_PATHS if p in f), None)
+    if text is not None and text.strip() not in _STALE_TIMES:
+        return _parse_time(text)
+    frame = _number(f, _FRAME_TIME_PATH)
+    if frame is not None and frame > 0:
+        return datetime.datetime.fromtimestamp(frame + _EPICS_EPOCH_OFFSET_S)
+    return None
+
+
 def _text(f: h5py.File, path: str) -> str | None:
-    if path not in f:
+    if path not in f or not isinstance(f[path], h5py.Dataset):
         return None
     value = f[path][()]
     if isinstance(value, np.ndarray):
@@ -156,7 +174,7 @@ def _text(f: h5py.File, path: str) -> str | None:
 
 
 def _number(f: h5py.File, path: str) -> float | None:
-    if path not in f:
+    if path not in f or not isinstance(f[path], h5py.Dataset):
         return None
     try:
         value = float(np.ravel(f[path][()])[0])

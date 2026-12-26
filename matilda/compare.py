@@ -7,8 +7,11 @@ more than 2 combined sigma, and which provenance keys differ (blank,
 thickness, desmearing method, ...).
 
 Curve b is interpolated onto the Q points of curve a inside the common range,
-linearly in log Q – log I, using positive intensities only (points with
-I <= 0, e.g. over-subtracted, are counted and left out).
+linearly in log Q – log I, using positive intensities only.  Points with
+I <= 0 (e.g. over-subtracted) are counted in either curve and left out; a
+point of a whose interpolation interval in b touches such a point is left
+out as well, so b is never interpolated across its own negative region.  Any
+skipped point makes ``identical`` false.
 
 Core module: numpy and h5py (via ``scan_info``).
 """
@@ -63,22 +66,47 @@ def compare_curves(qa, ia, ea, qb, ib, eb) -> dict[str, Any]:
         raise ValueError("the two curves have no common Q range")
     in_range = np.isfinite(qa) & np.isfinite(ia) & (qa >= lo) & (qa <= hi)
     positive = in_range & (ia > 0)
-    q = qa[positive]
-    i_a = ia[positive]
+
+    # b's own non-positive points inside the overlap (M3: they used to vanish
+    # silently and b was log-interpolated across the gap).
+    all_b = np.isfinite(qb) & np.isfinite(ib) & (qb > 0)
+    order_all = np.argsort(qb[all_b])
+    qb_all, ib_all = qb[all_b][order_all], ib[all_b][order_all]
+    n_bad_b = int(np.sum((ib_all <= 0) & (qb_all >= lo) & (qb_all <= hi)))
+    in_gap = np.zeros_like(positive)
+    if n_bad_b:
+        idx = np.searchsorted(qb_all, qa)
+        left = np.clip(idx - 1, 0, qb_all.size - 1)
+        right = np.clip(idx, 0, qb_all.size - 1)
+        exact = qb_all[right] == qa
+        in_gap = np.where(exact, ib_all[right] <= 0,
+                          (ib_all[left] <= 0) | (ib_all[right] <= 0))
+    keep = positive & ~in_gap
+
+    q = qa[keep]
+    i_a = ia[keep]
     i_b = np.exp(np.interp(np.log(q), np.log(qb_s), np.log(ib_s)))
     ratio = i_b / i_a
-    sigma = np.sqrt(np.nan_to_num(ea[positive]) ** 2
-                    + np.nan_to_num(np.interp(q, qb_s, eb_s)) ** 2)
-    moved = np.abs(i_b - i_a) > 2 * sigma
+    sigma = np.sqrt(ea[keep] ** 2 + np.interp(q, qb_s, eb_s) ** 2)
+    has_sigma = np.isfinite(sigma) & (sigma > 0)
+    moved = np.abs(i_b - i_a)[has_sigma] > 2 * sigma[has_sigma]
+    n_skipped_a = int(in_range.sum() - positive.sum())
+    n_gap = int((positive & in_gap).sum())
+    n_skipped = n_skipped_a + n_bad_b + n_gap
     return {
         "q_overlap": [float(lo), float(hi)],
         "n_compared": int(q.size),
-        "n_skipped_nonpositive": int(in_range.sum() - positive.sum()),
-        "identical": bool(q.size and np.allclose(i_a, i_b, rtol=1e-9, atol=0)),
+        "n_skipped_nonpositive": n_skipped,
+        "n_skipped_nonpositive_a": n_skipped_a,
+        "n_skipped_nonpositive_b": n_bad_b,
+        "n_skipped_in_b_gap": n_gap,
+        "identical": bool(q.size and not n_skipped
+                          and np.allclose(i_a, i_b, rtol=1e-9, atol=0)),
         "median_ratio_b_over_a": _round(np.median(ratio)) if q.size else None,
         "ratio_p10_p90": ([_round(np.percentile(ratio, 10)), _round(np.percentile(ratio, 90))]
                           if q.size else None),
-        "fraction_beyond_2sigma": _round(moved.mean()) if q.size else None,
+        # None when neither curve carries a usable uncertainty.
+        "fraction_beyond_2sigma": _round(moved.mean()) if moved.size else None,
         "ratio_by_decade": _ratio_by_decade(q, ratio),
     }
 

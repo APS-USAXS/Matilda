@@ -131,18 +131,27 @@ def find_blank_candidates(path: str, filename: str,
         files += [(folder, n) for n in names
                   if "blank" in n.lower() and n.lower().endswith(extensions)
                   and os.path.abspath(os.path.join(folder, n)) != os.path.abspath(sample.full_path)]
-    _, daemon_name, auto = resolve_blank(sample.technique, path, filename, candidates=files)
+    daemon_folder, daemon_name, auto = resolve_blank(sample.technique, path, filename,
+                                                     candidates=files)
     daemon_name = daemon_name if auto else None
+    # Compare full paths: scan numbers (and so blank names) repeat between
+    # folders (M1).  used_now: the full path when the reduction recorded it
+    # (blank_source_file), else the bare name as before.
+    daemon_full = (os.path.abspath(os.path.join(daemon_folder, daemon_name))
+                   if daemon_name and daemon_folder else None)
     current = sample.provenance.get("blank_file")
+    current_full = sample.provenance.get("blank_source_file")
     candidates = []
     for folder, name in files:
         info = read_scan_info(folder, name)
         problems, warnings = check_blank(sample, info, energy_tolerance_keV)
         minutes = (round((info.timestamp - sample.timestamp) / 60.0, 1)
                    if info.timestamp is not None and sample.timestamp is not None else None)
+        full = os.path.abspath(os.path.join(folder, name))
+        used_now = (full == os.path.abspath(current_full)) if current_full else (name == current)
         candidates.append(BlankCandidate(
-            info=info, minutes_from_sample=minutes, daemon_choice=(name == daemon_name),
-            used_now=(name == current), problems=problems, warnings=warnings))
+            info=info, minutes_from_sample=minutes, daemon_choice=(full == daemon_full),
+            used_now=used_now, problems=problems, warnings=warnings))
     candidates.sort(key=lambda c: (abs(c.minutes_from_sample)
                                    if c.minutes_from_sample is not None else float("inf")))
     return {

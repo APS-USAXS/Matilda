@@ -32,6 +32,7 @@ from .parameter_tabs import ParameterTabWidget
 from .graph_panel import GraphPanel
 from .reduction_worker import ReductionWorker
 from .ascii_exporter import AsciiExportWorker
+from matilda.reduce import BLANK_MODE_AUTO, BLANK_MODE_MANUAL
 from matilda.technique_detector import detect_technique
 
 _SESSION_FILE = os.path.expanduser("~/.matilda_gui_session.json")
@@ -48,6 +49,13 @@ class MatildaReductionWindow(QMainWindow):
         self._worker: ReductionWorker | None = None
         self._export_worker: AsciiExportWorker | None = None
         self._last_folder: str = os.path.expanduser("~")
+        # Per-run bookkeeping for the final status line (review G3): counted
+        # in integers, never derived from the text in the log panel.
+        self._run_total: int = 0
+        self._run_attempted: int = 0
+        self._run_errors: int = 0
+        self._run_warnings: int = 0
+        self._close_pending: bool = False
         self._build_ui()
         self._restore_session()
 
@@ -119,7 +127,8 @@ class MatildaReductionWindow(QMainWindow):
 
         self._btn_process_all = QPushButton("▶▶  Process All Files")
         self._btn_process_all.setToolTip(
-            "Process every visible file in the tree using its auto-detected technique"
+            "Process every visible file loaded in the tree (expanded folders only)\n"
+            "using its auto-detected technique"
         )
         self._btn_process_all.clicked.connect(self._on_process_all)
         bl.addWidget(self._btn_process_all)
@@ -213,7 +222,11 @@ class MatildaReductionWindow(QMainWindow):
 
     def _on_blank_cleared(self, technique: str):
         self._param_tabs.set_blank(technique, "")
-        self._status_label.setText(f"Blank cleared for {technique}")
+        # Back to automatic selection; staying on "manual" with no blank
+        # assigned would reduce every later file without a blank, silently.
+        self._param_tabs.set_blank_mode(technique, BLANK_MODE_AUTO)
+        self._status_label.setText(
+            f"Blank cleared for {technique}; blank selection back to automatic")
 
     def _on_blank_auto(self, technique: str, blank_filename: str):
         """Update the blank label when the worker auto-selects a blank."""
@@ -230,8 +243,20 @@ class MatildaReductionWindow(QMainWindow):
         if path:
             folder = os.path.dirname(path)
             fname  = os.path.basename(path)
+            # Only a blank of the slot's own technique can be used: a fly-scan
+            # blank for a step scan (or a SAXS file for WAXS) fails every
+            # sample.  Files of undetectable type are allowed, as in the
+            # file-tree menu, since the type check is only a heuristic.
+            found = detect_technique(folder, fname)
+            if found not in (technique, "Unknown"):
+                QMessageBox.warning(
+                    self, "Wrong blank type",
+                    f"{fname} looks like a {found} file, not {technique}.\n"
+                    f"Choose a {technique} blank.",
+                )
+                return
             self._file_tree.set_blank_external(technique, folder, fname)
-            self._param_tabs.set_blank_mode(technique, "manual")
+            self._param_tabs.set_blank_mode(technique, BLANK_MODE_MANUAL)
 
     # ── Processing ────────────────────────────────────────────────────────────
 
@@ -250,22 +275,55 @@ class MatildaReductionWindow(QMainWindow):
         if not files:
             QMessageBox.information(
                 self, "No files",
-                "No files are visible in the file tree.\n"
-                "Select a folder first (or clear the filter)."
+                "No files are loaded and visible in the file tree.\n"
+                "Select a folder first, expand the folders to process, "
+                "or clear the filter."
             )
             return
         self._start_reduction(files)
 
+    # ── Busy state ────────────────────────────────────────────────────────────
+
+    def _busy_job(self) -> str | None:
+        """Name of the background job that is running, or None.
+
+        Reduction and ASCII export never run at the same time: both read the
+        same HDF5 files and reduction rewrites them.
+        """
+        if self._worker is not None and self._worker.isRunning():
+            return "reduction"
+        if self._export_worker is not None and self._export_worker.isRunning():
+            return "ASCII export"
+        return None
+
+    def _refuse_if_busy(self) -> bool:
+        """Warn and return True when a job is already running."""
+        job = self._busy_job()
+        if job is None:
+            return False
+        QMessageBox.warning(
+            self, "Busy",
+            f"An {job} job is already running.\n"
+            "Please wait or click Cancel."
+        )
+        return True
+
+    def _set_job_running(self, running: bool):
+        """Enable/disable the controls that start a job."""
+        self._btn_cancel.setEnabled(running)
+        self._btn_process_all.setEnabled(not running)
+        self._btn_export_ascii.setEnabled(not running)
+        self._progress.setVisible(running)
+
     def _start_reduction(self, file_list: list[tuple[str, str]]):
-        if self._worker and self._worker.isRunning():
-            QMessageBox.warning(
-                self, "Busy",
-                "A reduction job is already running.\n"
-                "Please wait or click Cancel."
-            )
+        if self._refuse_if_busy():
             return
 
         self._error_log.clear()
+        self._run_total = len(file_list)
+        self._run_attempted = 0
+        self._run_errors = 0
+        self._run_warnings = 0
         blanks = self._file_tree.get_blanks()
         params = self._param_tabs.get_all_params()
         # Use unfiltered file list for blank detection (filter is only for UI display)
@@ -273,9 +331,7 @@ class MatildaReductionWindow(QMainWindow):
 
         self._progress.setMaximum(len(file_list))
         self._progress.setValue(0)
-        self._progress.setVisible(True)
-        self._btn_cancel.setEnabled(True)
-        self._btn_process_all.setEnabled(False)
+        self._set_job_running(True)
         self._status_label.setText(f"Processing  0 / {len(file_list)}…")
         self._graph.clear()
 
@@ -289,6 +345,7 @@ class MatildaReductionWindow(QMainWindow):
         self._worker.start()
 
     def _on_progress(self, current: int, total: int):
+        self._run_attempted = current
         self._progress.setValue(current)
         self._status_label.setText(f"Processing  {current} / {total}…")
 
@@ -320,26 +377,41 @@ class MatildaReductionWindow(QMainWindow):
 
     def _on_file_error(self, filepath: str, error: str):
         fname = os.path.basename(filepath)
+        self._run_errors += 1
         self._status_label.setText(f"Error processing: {fname}")
         # Append to persistent error log so errors are not lost
         self._error_log.appendPlainText(f"[{fname}]  {error}")
 
     def _on_log_message(self, message: str):
         """Show converter warnings/errors in the error log panel."""
+        self._run_warnings += 1
         self._error_log.appendPlainText(message)
 
     def _on_all_done(self):
-        self._progress.setVisible(False)
-        self._btn_cancel.setEnabled(False)
-        self._btn_process_all.setEnabled(True)
-        n_errors = self._error_log.document().blockCount() - 1
-        if n_errors > 0:
-            self._status_label.setText(
-                f"Done — {n_errors} error(s), see log below."
-            )
-        else:
-            self._status_label.setText("Done — all files processed successfully.")
+        self._set_job_running(False)
+        cancelled = self._worker is not None and self._worker.was_cancelled
+        self._status_label.setText(self._final_status(cancelled))
         self._save_session()
+
+    def _final_status(self, cancelled: bool) -> str:
+        """Final status line of a reduction run, from the integer counters."""
+        total, attempted = self._run_total, self._run_attempted
+        n_ok = attempted - self._run_errors
+        if cancelled and attempted < total:
+            text = f"Cancelled — {attempted} of {total} file(s) attempted"
+        elif attempted < total:
+            text = f"Stopped — {attempted} of {total} file(s) attempted"
+        else:
+            text = f"Done — {total} file(s)"
+        if self._run_errors:
+            text += f", {n_ok} reduced, {self._run_errors} failed; see log below."
+        elif attempted < total:
+            text += f", {n_ok} reduced."
+        else:
+            text += " processed successfully."
+        if self._run_warnings:
+            text += f"  ({self._run_warnings} warning message(s) in log.)"
+        return text
 
     def _on_cancel(self):
         if self._worker:
@@ -352,20 +424,16 @@ class MatildaReductionWindow(QMainWindow):
     # ── ASCII export ──────────────────────────────────────────────────────────
 
     def _on_export_ascii(self):
+        if self._refuse_if_busy():
+            return
+
         all_files = self._file_tree.get_all_files()
         if not all_files:
             QMessageBox.information(
                 self, "No files",
-                "No files are visible in the file tree.\n"
-                "Select a folder first (or clear the filter)."
-            )
-            return
-
-        if self._export_worker and self._export_worker.isRunning():
-            QMessageBox.warning(
-                self, "Busy",
-                "An export job is already running.\n"
-                "Please wait or click Cancel."
+                "No files are loaded and visible in the file tree.\n"
+                "Select a folder first, expand the folders to export, "
+                "or clear the filter."
             )
             return
 
@@ -377,13 +445,13 @@ class MatildaReductionWindow(QMainWindow):
         if not output_dir:
             return
 
+        if self._refuse_if_busy():   # a job may have started while the dialog was open
+            return
+
         self._error_log.clear()
         self._progress.setMaximum(len(all_files))
         self._progress.setValue(0)
-        self._progress.setVisible(True)
-        self._btn_cancel.setEnabled(True)
-        self._btn_export_ascii.setEnabled(False)
-        self._btn_process_all.setEnabled(False)
+        self._set_job_running(True)
         self._status_label.setText(f"Exporting  0 / {len(all_files)}…")
 
         self._export_worker = AsciiExportWorker(all_files, output_dir, parent=self)
@@ -407,19 +475,17 @@ class MatildaReductionWindow(QMainWindow):
     def _on_export_file_error(self, filename: str, error: str):
         self._error_log.appendPlainText(f"[export] {filename}:  {error}")
 
-    def _on_export_all_done(self, n_exported: int, n_skipped: int, n_errored: int):
-        self._progress.setVisible(False)
-        self._btn_cancel.setEnabled(False)
-        self._btn_export_ascii.setEnabled(True)
-        self._btn_process_all.setEnabled(True)
+    def _on_export_all_done(self, n_exported: int, n_skipped: int, n_errored: int,
+                            n_replaced: int = 0):
+        self._set_job_running(False)
+        cancelled = self._export_worker is not None and self._export_worker.was_cancelled
+        head = "Export cancelled" if cancelled else "Export done"
+        text = f"{head} — {n_exported} file(s) exported"
         if n_errored > 0:
-            self._status_label.setText(
-                f"Export done — {n_exported} file(s) exported, {n_errored} error(s)."
-            )
-        else:
-            self._status_label.setText(
-                f"Export done — {n_exported} file(s) exported."
-            )
+            text += f", {n_errored} error(s)"
+        if n_replaced > 0:
+            text += f"; {n_replaced} existing .dat file(s) replaced"
+        self._status_label.setText(text + ".")
 
     # ── HDF5 helpers ──────────────────────────────────────────────────────────
 
@@ -464,24 +530,46 @@ class MatildaReductionWindow(QMainWindow):
                 state = json.load(f)
         except Exception:
             return
+        # Valid JSON of the wrong shape (a list, a string, odd field types)
+        # must not stop the GUI from starting: ignore what does not fit.
+        if not isinstance(state, dict):
+            return
 
         folder = state.get("last_folder", "")
-        if folder and os.path.isdir(folder):
+        if isinstance(folder, str) and folder and os.path.isdir(folder):
             self._last_folder = folder
             self._folder_label.setText(f"  {folder}")
             self._folder_label.setStyleSheet("")
             self._file_tree.set_folder(folder)
 
         sizes = state.get("splitter_sizes")
-        if sizes and len(sizes) == 3:
+        if (isinstance(sizes, list) and len(sizes) == 3
+                and all(isinstance(v, int) and not isinstance(v, bool) and v >= 0
+                        for v in sizes)):
             self._splitter.setSizes(sizes)
 
     def closeEvent(self, event):
         # Stop background workers before the window (their parent) is
         # destroyed — destroying a running QThread crashes the application.
-        for worker in (self._worker, self._export_worker):
-            if worker is not None and worker.isRunning():
-                worker.cancel()
-                worker.wait(10_000)   # cancellation is checked between files
+        # Cancellation is checked between files and one file can take longer
+        # than any fixed wait, so when a worker is still running the close is
+        # postponed until it finishes rather than destroying it mid-file.
+        running = [w for w in (self._worker, self._export_worker)
+                   if w is not None and w.isRunning()]
+        for worker in running:
+            worker.cancel()
+        for worker in running:
+            worker.wait(2_000)
+        still_running = [w for w in running if w.isRunning()]
+        if still_running:
+            event.ignore()
+            self._btn_cancel.setEnabled(False)
+            self._status_label.setText(
+                "Closing after the current file finishes…")
+            if not self._close_pending:
+                self._close_pending = True
+                for worker in still_running:
+                    worker.finished.connect(self.close)
+            return
         self._save_session()
         super().closeEvent(event)

@@ -10,6 +10,13 @@ For each HDF5 file that contains processed NXcanSAS groups:
 Output subfolder is the last component of the source file's directory
 (e.g. data_usaxs, data_saxs, data_waxs, data_usaxs_merged).
 
+When one file holds several entries of the same kind, each is written as
+``<stem>_<entry>.dat`` (``<stem>_<entry>_SMR.dat``), *entry* being the last
+component of the NXcanSAS group path.  A name already written during the
+same export run gets ``_2``, ``_3``, … appended, so no export overwrites
+another.  Files left from an earlier export are replaced; the worker counts
+them and the GUI reports the count.
+
 File format
 -----------
 # Matilda ASCII export
@@ -24,6 +31,7 @@ File format
 
 import logging
 import os
+import re
 
 import h5py
 import numpy as np
@@ -90,6 +98,24 @@ def _read_str_attr(ds, key: str, default: str = "") -> str:
         return default
 
 
+def _safe_name(text: str) -> str:
+    """*text* reduced to characters that are safe in a file name."""
+    cleaned = re.sub(r"[^A-Za-z0-9._+-]+", "_", text).strip("._")
+    return cleaned or "entry"
+
+
+def _claim_path(path: str, used: set[str]) -> str:
+    """Return *path*, or *path* with ``_2``, ``_3``… before the extension,
+    whichever is not yet in *used*; record the result in *used*."""
+    root, ext = os.path.splitext(path)
+    candidate, n = path, 2
+    while os.path.normcase(candidate) in used:
+        candidate = f"{root}_{n}{ext}"
+        n += 1
+    used.add(os.path.normcase(candidate))
+    return candidate
+
+
 def _write_dat(output_path: str, Q, I, dI, header_lines: list[str], dQ=None):
     """Write Q/I/dI[/dQ] columns to *output_path* with comment header."""
     os.makedirs(os.path.dirname(output_path), exist_ok=True)
@@ -152,7 +178,13 @@ def _read_group_data(grp: h5py.Group) -> dict | None:
     }
 
 
-def export_file(src_path: str, src_filename: str, output_dir: str) -> tuple[int, list[str]]:
+def export_file(
+    src_path: str,
+    src_filename: str,
+    output_dir: str,
+    used_paths: set[str] | None = None,
+    replaced: list[str] | None = None,
+) -> tuple[int, list[str]]:
     """Export NXcanSAS data from one HDF5 file.
 
     Priority: desmeared/calibrated data is always exported when present.
@@ -160,6 +192,11 @@ def export_file(src_path: str, src_filename: str, output_dir: str) -> tuple[int,
     because SMR data is not directly comparable without knowing the slit length.
     When SMR is exported, the slit length is included in the header.
     dQ (Q resolution) is written as a fourth column when available.
+
+    *used_paths* collects the output paths written so far in an export run
+    (pass the same set for every file); a name already in it is made unique
+    rather than overwritten.  Paths that existed on disk before being
+    written are appended to *replaced* when it is given.
 
     Returns (n_exported, list_of_output_paths).
     Returns (0, []) if the file has no NXcanSAS data.
@@ -170,21 +207,36 @@ def export_file(src_path: str, src_filename: str, output_dir: str) -> tuple[int,
     stem = os.path.splitext(src_filename)[0]
     n_exported = 0
     outputs: list[str] = []
+    used = used_paths if used_paths is not None else set()
+
+    def _out_path(grp_path: str, several: bool, suffix: str) -> str:
+        name = stem
+        if several:
+            entry = grp_path.rstrip("/").rsplit("/", 1)[-1]
+            if suffix and entry.endswith(suffix):
+                entry = entry[: -len(suffix)]
+            name = f"{stem}_{_safe_name(entry)}"
+        path = _claim_path(os.path.join(output_dir, subfolder, f"{name}{suffix}.dat"), used)
+        if replaced is not None and os.path.exists(path):
+            replaced.append(path)
+        return path
 
     with h5py.File(filepath, "r") as f:
         groups = _find_nxcansas_groups(f)
         if not groups:
             return 0, []
 
-        main_groups = [g for g in groups if "_SMR" not in g]
-        smr_groups  = [g for g in groups if "_SMR" in g]
+        # Only groups with usable data count when deciding whether a file
+        # has several entries (and so needs the entry name in the file name).
+        main_data = [(g, d) for g in groups if "_SMR" not in g
+                     if (d := _read_group_data(f[g])) is not None]
+        smr_data  = [(g, d) for g in groups if "_SMR" in g
+                     if (d := _read_group_data(f[g])) is not None]
+        several_main = len(main_data) > 1
+        several_smr  = len(smr_data) > 1
 
         # ── Export desmeared / calibrated (preferred) ─────────────────────
-        for grp_path in main_groups:
-            data = _read_group_data(f[grp_path])
-            if data is None:
-                continue
-
+        for grp_path, data in main_data:
             header = [
                 "Matilda ASCII export",
                 f"Source: {src_filename}",
@@ -197,18 +249,14 @@ def export_file(src_path: str, src_filename: str, output_dir: str) -> tuple[int,
             if data["blankname"]:
                 header.append(f"blank: {data['blankname']}")
 
-            out_path = os.path.join(output_dir, subfolder, f"{stem}.dat")
+            out_path = _out_path(grp_path, several_main, "")
             _write_dat(out_path, data["Q"], data["I"], data["dI"], header, dQ=data["dQ"])
             outputs.append(out_path)
             n_exported += 1
 
         # ── Export slit-smeared only when no desmeared data was written ───
         if n_exported == 0:
-            for grp_path in smr_groups:
-                data = _read_group_data(f[grp_path])
-                if data is None:
-                    continue
-
+            for grp_path, data in smr_data:
                 header = [
                     "Matilda ASCII export (slit-smeared — desmeared data not available)",
                     f"Source: {src_filename}",
@@ -223,7 +271,7 @@ def export_file(src_path: str, src_filename: str, output_dir: str) -> tuple[int,
                 if data["blankname"]:
                     header.append(f"blank: {data['blankname']}")
 
-                out_path = os.path.join(output_dir, subfolder, f"{stem}_SMR.dat")
+                out_path = _out_path(grp_path, several_smr, "_SMR")
                 _write_dat(out_path, data["Q"], data["I"], data["dI"], header, dQ=data["dQ"])
                 outputs.append(out_path)
                 n_exported += 1
@@ -240,14 +288,16 @@ class AsciiExportWorker(QThread):
     file_done(src_filename, n_datasets)
     file_skipped(src_filename, reason)
     file_error(src_filename, error_message)
-    all_done(n_files_exported, n_files_skipped, n_files_errored)
+    all_done(n_files_exported, n_files_skipped, n_files_errored, n_dat_replaced)
+        n_dat_replaced counts .dat files that existed before this run and
+        were replaced.
     """
 
     progress     = Signal(int, int)
     file_done    = Signal(str, int)     # (filename, n_datasets_written)
     file_skipped = Signal(str, str)     # (filename, reason)
     file_error   = Signal(str, str)     # (filename, error)
-    all_done     = Signal(int, int, int)
+    all_done     = Signal(int, int, int, int)
 
     def __init__(
         self,
@@ -263,15 +313,23 @@ class AsciiExportWorker(QThread):
     def cancel(self):
         self._cancelled = True
 
+    @property
+    def was_cancelled(self) -> bool:
+        """True when :meth:`cancel` was called during this run."""
+        return self._cancelled
+
     def run(self):
         total = len(self._file_list)
         n_exported = n_skipped = n_errored = 0
+        used: set[str] = set()
+        replaced: list[str] = []
 
         for i, (path, filename) in enumerate(self._file_list):
             if self._cancelled:
                 break
             try:
-                n, _ = export_file(path, filename, self._output_dir)
+                n, _ = export_file(path, filename, self._output_dir,
+                                   used_paths=used, replaced=replaced)
                 if n > 0:
                     self.file_done.emit(filename, n)
                     n_exported += 1
@@ -285,4 +343,4 @@ class AsciiExportWorker(QThread):
 
             self.progress.emit(i + 1, total)
 
-        self.all_done.emit(n_exported, n_skipped, n_errored)
+        self.all_done.emit(n_exported, n_skipped, n_errored, len(replaced))

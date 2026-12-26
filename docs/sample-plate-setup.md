@@ -264,16 +264,36 @@ and the dialog reports "EPICS not available".
 
 Features:
 
-- Live readback of the sample stage SX / SY motors (2 Hz polling).
-- Drive to the SX / SY stored in the selected table row.
-- Save the current motor positions back into the selected table row
-  (handy when surveying a real plate by eye).
-- **SX +/– / SY +/–** step buttons with a configurable step size.
+- Live readback of the sample stage SX / SY motors (2 Hz, from monitored
+  PVs; an unreachable PV shows `---` and never freezes the window).
+- **Table row** selector, numbered like the table header (1, 2, …).
+- **Drive to table values** — moves to the SX / SY of the selected row.
+  A row without both positions is refused.
+- **Save current position to table** — writes the motor readback into the
+  selected row's X / Y cells immediately (rounded to 0.001 mm), so you can
+  keep typing sample names in the table while you survey.
+- **SX +/– / SY +/–** step buttons with a configurable step size. Each step
+  is relative to the motor **readback** read at the moment of the click,
+  never to the table value. The buttons of an axis stay disabled until its
+  readback is available. The "Target" fields show the last position sent.
 - **Go to 0, 0** to send the stage home.
+- **Open Slits Large / USAXS Slits / SAXS/WAXS Slits** — set the beam slits
+  and the guard slits (`GSlit1H` / `GSlit1V`). The USAXS and SAXS/WAXS
+  presets copy the instrument's stored apertures
+  (`usxLAX:USAXS_hslit_ap`, `…_vslit_ap`, `…_hgslit_ap`, `…_vgslit_ap`, and
+  the `SAXS_` equivalents); nothing is written unless all four can be read.
 - **STOP MOTORS** (red) — emergency stop using the EPICS allstop PV.
 
+**Safety.** Before any move or slit change the dialog reads
+`usxLAX:dataColInProgress`. If data collection is running, *or if that PV
+cannot be read*, nothing moves and a warning explains why. Only **STOP
+MOTORS** bypasses this check. EPICS reads and writes use short timeouts
+(1 s to connect, 0.5 s to read).
+
 PVs used: `usxAERO:m8` (SX), `usxAERO:m9` (SY), `usxLAX:allstop`,
-plus aperture-slit PVs for the survey display.
+`usxLAX:dataColInProgress`, `usxLAX:m58:c1:m8` / `m7` (beam slits),
+`usxLAX:GSlit1H:size` / `GSlit1V:size` (guard slits), and the stored
+aperture PVs above.
 
 ---
 

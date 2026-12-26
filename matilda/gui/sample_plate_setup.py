@@ -151,7 +151,7 @@ def _get_epics_diagnostics(test_pvs=None):
         lines.append("PV connectivity test (timeout=0.5 s each):")
         for pv in test_pvs:
             try:
-                val = epics.caget(pv, timeout=0.5)
+                val = epics.caget(pv, timeout=0.5, connection_timeout=0.5)
                 if val is None:
                     lines.append(f"  {pv}  →  TIMEOUT / no connection")
                 else:
@@ -160,6 +160,42 @@ def _get_epics_diagnostics(test_pvs=None):
                 lines.append(f"  {pv}  →  ERROR: {exc}")
 
     return "\n".join(lines)
+
+
+# Short timeouts: every EPICS call in this module runs on the GUI thread.
+# pyepics defaults (5 s) froze the whole window, STOP button included.
+EPICS_CONNECTION_TIMEOUT = 1.0   # s, one-shot read / write on a button click
+EPICS_GET_TIMEOUT = 0.5          # s
+EPICS_POLL_TIMEOUT = 0.1         # s, monitored PVs read by the 2 Hz display
+
+
+def _epics_read(pvname: str) -> float | None:
+    """Fresh one-shot read of a numeric PV.
+
+    Returns None when the PV cannot be read (pyepics missing, no connection,
+    timeout, exception, non-numeric value).  Callers that gate a motor move
+    on the result must treat None as "cannot verify - do not move".
+    """
+    if not EPICS_AVAILABLE:
+        return None
+    try:
+        val = epics.caget(pvname, use_monitor=False, timeout=EPICS_GET_TIMEOUT,
+                          connection_timeout=EPICS_CONNECTION_TIMEOUT)
+    except Exception:
+        return None
+    return _finite_or_none(val)
+
+
+def _epics_write(pvname: str, value) -> bool:
+    """caput without waiting for completion; True only if CA accepted the put."""
+    if not EPICS_AVAILABLE:
+        return False
+    try:
+        res = epics.caput(pvname, value, wait=False,
+                          connection_timeout=EPICS_CONNECTION_TIMEOUT)
+    except Exception:
+        return False
+    return res is not None and res > 0
 
 
 # ---------------------------------------------------------------------------
@@ -1267,7 +1303,10 @@ class SampleTable(QTableWidget):
         menu.exec(self.viewport().mapToGlobal(pos))
 
     def set_position_for_current_row(self, sx: float, sy: float):
-        r = self._current_row()
+        self.set_position_for_row(self._current_row(), sx, sy)
+
+    def set_position_for_row(self, r: int, sx: float, sy: float):
+        """Write SX/SY into table row *r* (0-based) and emit dataChanged."""
         if 0 <= r < self.rowCount():
             self.setItem(r, COL_SX, QTableWidgetItem(f"{sx:.3f}"))
             self.setItem(r, COL_SY, QTableWidgetItem(f"{sy:.3f}"))
@@ -1500,35 +1539,73 @@ class MultiSetExportWidget(QWidget):
 
 class BeamlineSurveyDialog(QDialog):
     """
-    Modal-less dialog for driving sample stage motors at the beamline.
+    Modeless dialog for driving the sample stage at the beamline.
     Requires pyepics (EPICS_AVAILABLE must be True).
+
+    Safety rules (all EPICS traffic runs on the GUI thread, so it is kept short):
+
+    * Every move or slit write first reads ``usxLAX:dataColInProgress``.  A
+      value that cannot be read counts as "cannot verify" and nothing moves.
+    * Jog steps are relative to the motor readback read at click time, never
+      to the table value.  Jog buttons stay disabled until the readback of
+      their axis is available.
+    * The 2 Hz display uses monitored ``epics.PV`` objects and never waits for
+      a connection, so unreachable PVs cannot freeze the window.
+    * STOP is never gated by the busy check.
+
+    "Save current position to table" emits :attr:`positionSaved`; the main
+    window writes the cells immediately, so later table edits cannot
+    overwrite a surveyed position.
     """
-    def __init__(self, sample_set: SampleSet, parent=None):
+    positionSaved = Signal(int, float, float)   # row (0-based), sx, sy [mm]
+
+    def __init__(self, sample_set: SampleSet, parent=None, rows_provider=None):
         super().__init__(parent)
         self.setWindowTitle("Beamline Sample Plate Survey")
         self.setWindowFlags(self.windowFlags() & ~Qt.WindowType.WindowContextHelpButtonHint)
         self._ss = sample_set
+        self._rows_provider = rows_provider     # callable -> list[SampleRow] (live table)
+        self._pvs: dict = {}                    # monitored PVs for the readback display
+        self._targets_seeded = {"SX": False, "SY": False}
         self._epics_timer = QTimer(self)
         self._epics_timer.setInterval(500)  # 2 Hz
         self._epics_timer.timeout.connect(self._poll_epics)
 
         self._build_ui()
 
-        if EPICS_AVAILABLE:
-            self._epics_timer.start()
-        else:
+        if not EPICS_AVAILABLE:
             self._status_lbl.setText("EPICS not available - motor control disabled")
             for btn in self._motor_buttons:
                 btn.setEnabled(False)
+        else:
+            # Until a readback arrives, jogging has nothing to be relative to.
+            self._set_jog_enabled("SX", False)
+            self._set_jog_enabled("SY", False)
+
+    # -- rows ---------------------------------------------------------------
+
+    def _rows(self) -> list[SampleRow]:
+        return self._rows_provider() if self._rows_provider is not None else self._ss.rows
+
+    def _row_index(self) -> int:
+        """Selected row, 0-based (the spin box shows the 1-based table row)."""
+        return self._row_spin.value() - 1
+
+    def refresh_rows(self):
+        """Re-read the table (row count, names, positions) without moving anything."""
+        self._row_spin.setRange(1, max(1, len(self._rows())))
+        self._on_row_changed(self._row_spin.value())
+
+    # -- UI -----------------------------------------------------------------
 
     def _build_ui(self):
         layout = QVBoxLayout(self)
 
-        # Row selection
+        # Row selection (1-based, same numbering as the table header)
         top = QHBoxLayout()
-        top.addWidget(QLabel("Selected row:"))
+        top.addWidget(QLabel("Table row:"))
         self._row_spin = QSpinBox()
-        self._row_spin.setRange(0, max(0, len(self._ss.rows) - 1))
+        self._row_spin.setRange(1, max(1, len(self._rows())))
         self._row_spin.valueChanged.connect(self._on_row_changed)
         top.addWidget(self._row_spin)
         top.addWidget(QLabel("Sample:"))
@@ -1567,24 +1644,31 @@ class BeamlineSurveyDialog(QDialog):
         pos_lay.addWidget(self._sy_tbl, 1, 3)
         layout.addWidget(pos_grp)
 
-        # Target + move buttons
-        tgt_grp = QGroupBox("Target position [mm]")
+        # Last commanded target + jog buttons
+        tgt_grp = QGroupBox("Target position [mm] (last commanded)")
         tgt_lay = QGridLayout(tgt_grp)
         tgt_lay.addWidget(QLabel("SX target:"), 0, 0)
         self._sx_tar = QDoubleSpinBox()
         self._sx_tar.setRange(-300, 300)
         self._sx_tar.setDecimals(3)
+        self._sx_tar.setReadOnly(True)
+        self._sx_tar.setButtonSymbols(QDoubleSpinBox.ButtonSymbols.NoButtons)
         tgt_lay.addWidget(self._sx_tar, 0, 1)
         tgt_lay.addWidget(QLabel("SY target:"), 0, 2)
         self._sy_tar = QDoubleSpinBox()
         self._sy_tar.setRange(-300, 300)
         self._sy_tar.setDecimals(3)
+        self._sy_tar.setReadOnly(True)
+        self._sy_tar.setButtonSymbols(QDoubleSpinBox.ButtonSymbols.NoButtons)
         tgt_lay.addWidget(self._sy_tar, 0, 3)
 
         btn_sx_dn = QPushButton("SX -")
         btn_sx_up = QPushButton("SX +")
         btn_sy_dn = QPushButton("SY -")
         btn_sy_up = QPushButton("SY +")
+        self._jog_buttons = {"SX": (btn_sx_dn, btn_sx_up), "SY": (btn_sy_dn, btn_sy_up)}
+        for btn in (btn_sx_dn, btn_sx_up, btn_sy_dn, btn_sy_up):
+            btn.setToolTip("Step relative to the motor readback")
         self._step_sx = QDoubleSpinBox()
         self._step_sx.setRange(0.01, 100)
         self._step_sx.setValue(1.0)
@@ -1632,6 +1716,7 @@ class BeamlineSurveyDialog(QDialog):
         # Status + diagnostics button on same row
         status_row = QHBoxLayout()
         self._status_lbl = QLabel("Ready")
+        self._status_lbl.setWordWrap(True)
         status_row.addWidget(self._status_lbl, 1)
         btn_diag = QPushButton("EPICS Diagnostics…")
         btn_diag.setToolTip(
@@ -1642,8 +1727,8 @@ class BeamlineSurveyDialog(QDialog):
         layout.addLayout(status_row)
 
         self._motor_buttons = [btn_sx_dn, btn_sx_up, btn_sy_dn, btn_sy_up,
-                                btn_drive, btn_save, btn_go00, btn_stop,
-                                btn_slits_lg, btn_slits_us, btn_slits_sw]
+                               btn_drive, btn_save, btn_go00, btn_stop,
+                               btn_slits_lg, btn_slits_us, btn_slits_sw]
 
         btn_sx_dn.clicked.connect(lambda: self._jog("SX", -self._step_sx.value()))
         btn_sx_up.clicked.connect(lambda: self._jog("SX", +self._step_sx.value()))
@@ -1657,25 +1742,72 @@ class BeamlineSurveyDialog(QDialog):
         btn_slits_us.clicked.connect(lambda: self._set_slits("usaxs"))
         btn_slits_sw.clicked.connect(lambda: self._set_slits("saxswaxs"))
 
-        self._on_row_changed(0)
+        self._on_row_changed(self._row_spin.value())
+
+    def _set_jog_enabled(self, axis: str, enabled: bool):
+        for btn in self._jog_buttons[axis]:
+            btn.setEnabled(enabled)
+
+    # -- lifecycle: poll only while visible -----------------------------------
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if EPICS_AVAILABLE:
+            self._connect_monitors()
+            self._epics_timer.start()
+
+    def hideEvent(self, event):
+        # Covers close, Esc (reject) and the main window hiding the dialog.
+        self._epics_timer.stop()
+        super().hideEvent(event)
 
     def closeEvent(self, event):
         self._epics_timer.stop()
         super().closeEvent(event)
 
-    def _on_row_changed(self, row):
-        if 0 <= row < len(self._ss.rows):
-            r = self._ss.rows[row]
+    def _connect_monitors(self):
+        """Create monitored PVs for the readback display (non-blocking)."""
+        for name in (PV_SX_RBV, PV_SY_RBV):
+            if name in self._pvs:
+                continue
+            try:
+                self._pvs[name] = epics.PV(name, auto_monitor=True,
+                                           connection_timeout=EPICS_CONNECTION_TIMEOUT)
+            except Exception as exc:
+                self._status_lbl.setText(f"EPICS error creating {name}: {exc}")
+
+    def _monitored_value(self, name: str) -> float | None:
+        """Latest monitored value, or None.  Never waits for a connection."""
+        pv = self._pvs.get(name)
+        if pv is None:
+            return None
+        try:
+            if not pv.connected:
+                return None
+            return _finite_or_none(pv.get(timeout=EPICS_POLL_TIMEOUT))
+        except Exception:
+            return None
+
+    # -- row navigation -------------------------------------------------------
+
+    def _on_row_changed(self, _value=None):
+        # Only the table labels follow the row; the targets are what was last
+        # sent to the motors and must not jump to the table value (P1).
+        rows = self._rows()
+        i = self._row_index()
+        if 0 <= i < len(rows):
+            r = rows[i]
             self._sample_lbl.setText(r.name)
             self._sx_tbl.setText(_fmt_pos(r.sx) or "---")
             self._sy_tbl.setText(_fmt_pos(r.sy) or "---")
-            if has_position(r):
-                self._sx_tar.setValue(r.sx)
-                self._sy_tar.setValue(r.sy)
+        else:
+            self._sample_lbl.setText("")
+            self._sx_tbl.setText("---")
+            self._sy_tbl.setText("---")
 
     def _row_up(self):
         v = self._row_spin.value()
-        if v > 0:
+        if v > self._row_spin.minimum():
             self._row_spin.setValue(v - 1)
 
     def _row_down(self):
@@ -1683,16 +1815,19 @@ class BeamlineSurveyDialog(QDialog):
         if v < self._row_spin.maximum():
             self._row_spin.setValue(v + 1)
 
+    # -- EPICS ------------------------------------------------------------------
+
     def _poll_epics(self):
         if not EPICS_AVAILABLE:
             return
-        try:
-            sx = epics.caget(PV_SX_RBV)
-            sy = epics.caget(PV_SY_RBV)
-            self._sx_rbv.setText(f"{sx:.2f}" if sx is not None else "---")
-            self._sy_rbv.setText(f"{sy:.2f}" if sy is not None else "---")
-        except Exception:
-            pass
+        for axis, name, lbl, tar in (("SX", PV_SX_RBV, self._sx_rbv, self._sx_tar),
+                                     ("SY", PV_SY_RBV, self._sy_rbv, self._sy_tar)):
+            val = self._monitored_value(name)
+            lbl.setText(f"{val:.2f}" if val is not None else "---")
+            self._set_jog_enabled(axis, val is not None)
+            if val is not None and not self._targets_seeded[axis]:
+                tar.setValue(val)      # Igor: SampleXTAR = SampleXRBV on open
+                self._targets_seeded[axis] = True
 
     def _show_epics_diagnostics(self):
         """Run a PV connectivity test and show results in a message box.
@@ -1712,112 +1847,128 @@ class BeamlineSurveyDialog(QDialog):
         QMessageBox.information(self, "EPICS Diagnostics", diag)
 
         self._status_lbl.setText("Ready")
-        if EPICS_AVAILABLE:
+        if EPICS_AVAILABLE and self.isVisible():
             self._epics_timer.start()
 
-    def _check_instrument_busy(self):
+    def _instrument_idle(self) -> bool:
+        """True only if dataColInProgress was read and is 0.
+
+        A value that cannot be read (no connection, timeout, error) means the
+        state cannot be verified, and the caller must not move anything.
+        """
         if not EPICS_AVAILABLE:
             return False
-        try:
-            busy = epics.caget(PV_DATA_COLLECTING)
-            if busy:
-                QMessageBox.warning(self, "Instrument busy",
-                                    "Instrument is collecting data - cannot move motors.")
-                return True
-        except Exception:
-            pass
-        return False
+        busy = _epics_read(PV_DATA_COLLECTING)
+        if busy is None:
+            msg = (f"Cannot read {PV_DATA_COLLECTING}: unable to verify that the "
+                   "instrument is idle. Nothing was moved.")
+            self._status_lbl.setText("Not moved: instrument state unknown")
+            QMessageBox.warning(self, "Instrument state unknown", msg)
+            return False
+        if busy:
+            self._status_lbl.setText("Not moved: instrument is collecting data")
+            QMessageBox.warning(self, "Instrument busy",
+                                "Instrument is collecting data - cannot move motors.")
+            return False
+        return True
 
-    def _move_motor(self, pv_val: str, value: float):
-        if self._check_instrument_busy():
-            return
-        try:
-            epics.caput(pv_val, value)
-        except Exception as e:
-            self._status_lbl.setText(f"EPICS error: {e}")
+    def _put_all(self, puts: list[tuple[str, float]], what: str) -> bool:
+        """Busy check once, then caput each (pv, value).  Reports the outcome."""
+        if not EPICS_AVAILABLE:
+            return False
+        if any(_finite_or_none(v) is None for _, v in puts):
+            self._status_lbl.setText(f"Not moved: invalid value for {what}")
+            return False
+        if not self._instrument_idle():
+            return False
+        failed = [pv for pv, v in puts if not _epics_write(pv, v)]
+        if failed:
+            self._status_lbl.setText(f"EPICS: {what} - write failed for {', '.join(failed)}")
+            return False
+        self._status_lbl.setText(f"Sent: {what}")
+        return True
 
     def _jog(self, axis: str, delta: float):
-        if axis == "SX":
-            new_val = self._sx_tar.value() + delta
-            self._sx_tar.setValue(new_val)
-            self._move_motor(PV_SX_VAL, new_val)
-        else:
-            new_val = self._sy_tar.value() + delta
-            self._sy_tar.setValue(new_val)
-            self._move_motor(PV_SY_VAL, new_val)
+        rbv_pv, val_pv, tar = ((PV_SX_RBV, PV_SX_VAL, self._sx_tar) if axis == "SX"
+                               else (PV_SY_RBV, PV_SY_VAL, self._sy_tar))
+        base = _epics_read(rbv_pv)
+        if base is None:
+            self._status_lbl.setText(f"Not moved: cannot read {axis} readback ({rbv_pv})")
+            return
+        new_val = base + delta
+        if self._put_all([(val_pv, new_val)], f"{axis} -> {new_val:.3f}"):
+            tar.setValue(new_val)
 
     def _drive_to_table(self):
-        row = self._row_spin.value()
-        if 0 <= row < len(self._ss.rows):
-            r = self._ss.rows[row]
-            if not has_position(r):
-                self._status_lbl.setText("Row has no SX/SY - not moving")
-                return
+        rows = self._rows()
+        i = self._row_index()
+        if not 0 <= i < len(rows):
+            return
+        r = rows[i]
+        if not has_position(r):
+            self._status_lbl.setText(f"Not moved: row {i + 1} has no SX/SY")
+            return
+        if self._put_all([(PV_SX_VAL, r.sx), (PV_SY_VAL, r.sy)],
+                         f"row {i + 1} SX={r.sx:.3f} SY={r.sy:.3f}"):
             self._sx_tar.setValue(r.sx)
             self._sy_tar.setValue(r.sy)
-            self._move_motor(PV_SX_VAL, r.sx)
-            self._move_motor(PV_SY_VAL, r.sy)
 
     def _save_position(self):
         if not EPICS_AVAILABLE:
             return
-        try:
-            sx = epics.caget(PV_SX_RBV)
-            sy = epics.caget(PV_SY_RBV)
-            if sx is not None and sy is not None:
-                row = self._row_spin.value()
-                if 0 <= row < len(self._ss.rows):
-                    self._ss.rows[row].sx = float(sx)
-                    self._ss.rows[row].sy = float(sy)
-                    self._sx_tbl.setText(f"{sx:.3f}")
-                    self._sy_tbl.setText(f"{sy:.3f}")
-                    self._status_lbl.setText(f"Saved SX={sx:.3f} SY={sy:.3f} to row {row}")
-        except Exception as e:
-            self._status_lbl.setText(f"EPICS error: {e}")
+        sx = _epics_read(PV_SX_RBV)
+        sy = _epics_read(PV_SY_RBV)
+        if sx is None or sy is None:
+            self._status_lbl.setText("EPICS: cannot read SX/SY readback - nothing saved")
+            return
+        rows = self._rows()
+        i = self._row_index()
+        if not 0 <= i < len(rows):
+            return
+        sx, sy = round(sx, 3), round(sy, 3)     # Igor: IN2G_RoundDecimalPlaces(..., 3)
+        if self._rows_provider is None:
+            rows[i].sx, rows[i].sy = sx, sy     # standalone use: edit the set itself
+        self.positionSaved.emit(i, sx, sy)
+        self._sx_tbl.setText(f"{sx:.3f}")
+        self._sy_tbl.setText(f"{sy:.3f}")
+        self._status_lbl.setText(f"Saved SX={sx:.3f} SY={sy:.3f} to row {i + 1}")
 
     def _go_to_zero(self):
-        self._sx_tar.setValue(0.0)
-        self._sy_tar.setValue(0.0)
-        self._move_motor(PV_SX_VAL, 0.0)
-        self._move_motor(PV_SY_VAL, 0.0)
+        if self._put_all([(PV_SX_VAL, 0.0), (PV_SY_VAL, 0.0)], "SX=0 SY=0"):
+            self._sx_tar.setValue(0.0)
+            self._sy_tar.setValue(0.0)
 
     def _stop_motors(self):
-        # NOTE: deliberately NOT gated by _check_instrument_busy() — the
-        # emergency STOP must always be available, especially while the
-        # instrument is moving/collecting.
-        try:
-            epics.caput(PV_ALL_STOP, 1)
+        # NOTE: deliberately NOT gated by the busy check - the emergency STOP
+        # must always be available, especially while the instrument is moving.
+        if _epics_write(PV_ALL_STOP, 1):
             self._status_lbl.setText("STOP sent (allstop)")
-        except Exception as e:
-            self._status_lbl.setText(f"EPICS error: {e}")
+        else:
+            self._status_lbl.setText(f"EPICS: STOP FAILED - could not write {PV_ALL_STOP}")
 
     def _set_slits(self, mode: str):
-        if self._check_instrument_busy():
-            return
-        try:
-            if mode == "large":
-                epics.caput(PV_C1M8, 2.5)
-                epics.caput(PV_GSLIT1H, 2.8)
-                epics.caput(PV_C1M7, 1.2)
-                epics.caput(PV_GSLIT1V, 1.4)
-            elif mode == "usaxs":
-                sx = epics.caget(PV_USAXS_HSLIT)
-                sy = epics.caget(PV_USAXS_VSLIT)
-                if sx is None or sy is None:
-                    self._status_lbl.setText("EPICS: could not read USAXS slit setpoints")
-                    return
-                epics.caput(PV_C1M8, sx)
-                epics.caput(PV_C1M7, sy)
-            elif mode == "saxswaxs":
-                sx = epics.caget(PV_SAXS_HSLIT)
-                sy = epics.caget(PV_SAXS_VSLIT)
-                if sx is None or sy is None:
-                    self._status_lbl.setText("EPICS: could not read SAXS slit setpoints")
-                    return
-                epics.caput(PV_C1M8, sx)
-                epics.caput(PV_C1M7, sy)
-        except Exception as e:
-            self._status_lbl.setText(f"EPICS error: {e}")
+        """Slit presets, as in Igor IN3S_SurveyButtonProc.
+
+        Each preset writes the beam slits (c1:m8 = H, c1:m7 = V) and the guard
+        slits (GSlit1H, GSlit1V).  The USAXS and SAXS/WAXS presets take all
+        four sizes from the instrument's stored apertures; nothing is written
+        unless all four were read.
+        """
+        if mode == "large":
+            h, v, hg, vg = 2.5, 1.2, 2.8, 1.4
+        else:
+            src = ((PV_USAXS_HSLIT, PV_USAXS_VSLIT, PV_USAXS_HGSLIT, PV_USAXS_VGSLIT)
+                   if mode == "usaxs" else
+                   (PV_SAXS_HSLIT, PV_SAXS_VSLIT, PV_SAXS_HGSLIT, PV_SAXS_VGSLIT))
+            vals = [_epics_read(pv) for pv in src]
+            missing = [pv for pv, val in zip(src, vals, strict=True) if val is None]
+            if missing:
+                self._status_lbl.setText(
+                    f"Slits not changed: cannot read {', '.join(missing)}")
+                return
+            h, v, hg, vg = vals
+        self._put_all([(PV_C1M8, h), (PV_GSLIT1H, hg), (PV_C1M7, v), (PV_GSLIT1V, vg)],
+                      f"{mode} slits H={h:.3f} V={v:.3f}, guard H={hg:.3f} V={vg:.3f}")
 
 
 # ---------------------------------------------------------------------------
@@ -1842,6 +1993,7 @@ class SamplePlateSetupWindow(QMainWindow):
         self._waxs_time = WAXS_SCAN_TIME_DEFAULT
         self._settings_hdf5_path: str | None = None
         self._hdf5_dirty: bool = False
+        self._survey_dlg: BeamlineSurveyDialog | None = None
         self._settings = QSettings("USAXS", "MatildaSamplePlates")
         self._last_export_dir: str = self._settings.value("last_export_dir", "") or ""
 
@@ -2493,20 +2645,23 @@ class SamplePlateSetupWindow(QMainWindow):
             self._status_lbl.setText(f"Appended to: {path}")
 
     def _on_beamline_survey(self):
-        self._current_set.rows = self._table.get_sample_set()
-        dlg = BeamlineSurveyDialog(self._current_set, self)
-        # "Save current position to table" in the dialog modifies
-        # self._current_set.rows in place.  Reload the table when the dialog
-        # closes — otherwise the next export/save would overwrite the surveyed
-        # positions with the stale table contents (silent data loss).
-        dlg.finished.connect(lambda _result=0: self._after_survey_closed())
-        dlg.show()
+        # One dialog per window; it reads the live table and writes surveyed
+        # positions straight into the table cells (the table is the single
+        # source of truth, so later edits cannot overwrite them).
+        if self._survey_dlg is None:
+            self._current_set.rows = self._table.get_sample_set()
+            self._survey_dlg = BeamlineSurveyDialog(
+                self._current_set, self, rows_provider=self._table.get_sample_set)
+            self._survey_dlg.positionSaved.connect(self._on_survey_position_saved)
+        self._survey_dlg.refresh_rows()
+        self._survey_dlg.show()
+        self._survey_dlg.raise_()
+        self._survey_dlg.activateWindow()
 
-    def _after_survey_closed(self):
-        """Sync UI with positions saved during a beamline survey."""
-        self._table.load_from_sample_set(self._current_set)
-        self._canvas.update_markers(self._current_set.rows)
-        self._update_runtime()
+    def _on_survey_position_saved(self, row: int, sx: float, sy: float):
+        """Beamline Survey saved the motor position of *row* (0-based)."""
+        self._table.set_position_for_row(row, sx, sy)
+        self._status_lbl.setText(f"Survey: row {row + 1} set to SX={sx:.3f} SY={sy:.3f}")
 
     # -- File menu actions --
 
@@ -2802,6 +2957,8 @@ class SamplePlateSetupWindow(QMainWindow):
 
     def _update_runtime(self):
         self._current_set.rows = self._table.get_sample_set()
+        if self._survey_dlg is not None:          # keep the survey's row labels current
+            self._survey_dlg.refresh_rows()
         n_u, n_s, n_w, t_min = estimate_run_time(
             self._current_set,
             self._usaxs_time_spin.value(),

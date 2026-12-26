@@ -99,3 +99,192 @@ def test_legacy_file_reads_zero_as_empty(tmp_path):
     assert ss.name == "Old" and ss.usaxs_all is False
     assert [(r.sx, r.sy) for r in ss.rows] == [(10.0, 20.0), (None, None), (None, None)]
     assert ss.rows[1].thickness == 2.0 and ss.rows[1].usaxs is False
+
+
+# ---------------------------------------------------------------------------
+# Beamline Survey (P1, P2, P4, P7) against a fake pyepics; no EPICS traffic
+# ---------------------------------------------------------------------------
+
+from matilda.gui._qt import QApplication, QMessageBox  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def app():
+    return QApplication.instance() or QApplication([])
+
+
+class FakePV:
+    def __init__(self, ep, name):
+        self.ep, self.name = ep, name
+
+    @property
+    def connected(self):
+        return self.ep.values.get(self.name) is not None
+
+    def get(self, **kw):
+        return self.ep.values.get(self.name)
+
+
+class FakeEpics:
+    """caget / caput / PV with a value table; records every put."""
+
+    def __init__(self, values):
+        self.values = dict(values)
+        self.puts = []
+        self.raise_on_get = False
+
+    def caget(self, name, **kw):
+        if self.raise_on_get:
+            raise RuntimeError("CA error")
+        return self.values.get(name)
+
+    def caput(self, name, value, **kw):
+        self.puts.append((name, value))
+        return 1
+
+    def PV(self, name, **kw):
+        return FakePV(self, name)
+
+
+IDLE = {
+    sps.PV_DATA_COLLECTING: 0,
+    sps.PV_SX_RBV: 120.0,
+    sps.PV_SY_RBV: 50.0,
+}
+
+
+@pytest.fixture
+def fake_epics(monkeypatch):
+    def make(values=IDLE):
+        ep = FakeEpics(values)
+        monkeypatch.setattr(sps, "epics", ep, raising=False)
+        monkeypatch.setattr(sps, "EPICS_AVAILABLE", True)
+        return ep
+    return make
+
+
+@pytest.fixture
+def warnings_shown(monkeypatch):
+    shown = []
+    monkeypatch.setattr(QMessageBox, "warning",
+                        staticmethod(lambda *a, **k: shown.append(a[1:3])))
+    return shown
+
+
+def _dialog(rows):
+    return sps.BeamlineSurveyDialog(SampleSet(name="T", rows=rows))
+
+
+def test_jog_is_relative_to_readback_not_table(app, fake_epics, warnings_shown):
+    ep = fake_epics()
+    dlg = _dialog([SampleRow(name="A", sx=20.0, sy=5.0)])
+    dlg._jog("SX", +1.0)
+    dlg._jog("SY", -0.5)
+    assert ep.puts == [(sps.PV_SX_VAL, 121.0), (sps.PV_SY_VAL, 49.5)]
+    assert dlg._sx_tar.value() == 121.0
+
+
+def test_jog_refused_when_readback_unreadable(app, fake_epics, warnings_shown):
+    ep = fake_epics({sps.PV_DATA_COLLECTING: 0})
+    dlg = _dialog([SampleRow(name="A", sx=20.0, sy=5.0)])
+    dlg._jog("SX", +1.0)
+    assert ep.puts == []
+    assert "cannot read SX readback" in dlg._status_lbl.text()
+
+
+def test_poll_enables_jog_and_seeds_targets_from_readback(app, fake_epics):
+    ep = fake_epics({sps.PV_DATA_COLLECTING: 0, sps.PV_SX_RBV: 120.0})
+    dlg = _dialog([SampleRow(name="A", sx=20.0, sy=5.0)])
+    assert not any(b.isEnabled() for b in dlg._jog_buttons["SX"])     # before any readback
+    dlg._connect_monitors()
+    dlg._poll_epics()
+    assert all(b.isEnabled() for b in dlg._jog_buttons["SX"])
+    assert not any(b.isEnabled() for b in dlg._jog_buttons["SY"])     # SY unreadable
+    assert dlg._sx_tar.value() == 120.0
+    dlg._on_row_changed()                     # changing rows does not touch the target
+    assert dlg._sx_tar.value() == 120.0
+    assert ep.puts == []
+
+
+@pytest.mark.parametrize("busy_values, raise_on_get", [
+    ({sps.PV_SX_RBV: 120.0, sps.PV_SY_RBV: 50.0}, False),           # busy PV unreadable
+    ({**IDLE, sps.PV_DATA_COLLECTING: 1}, False),                    # collecting
+    (IDLE, True),                                                    # CA exception
+])
+def test_nothing_moves_unless_idle_is_verified(app, fake_epics, warnings_shown,
+                                               busy_values, raise_on_get):
+    ep = fake_epics(busy_values)
+    ep.raise_on_get = raise_on_get
+    dlg = _dialog([SampleRow(name="A", sx=20.0, sy=5.0)])
+    dlg._drive_to_table()
+    dlg._go_to_zero()
+    dlg._set_slits("large")
+    dlg._jog("SX", 1.0)
+    assert ep.puts == []
+    assert warnings_shown
+
+
+def test_stop_is_never_gated(app, fake_epics, warnings_shown):
+    ep = fake_epics({**IDLE, sps.PV_DATA_COLLECTING: 1})
+    dlg = _dialog([SampleRow(name="A")])
+    dlg._stop_motors()
+    assert ep.puts == [(sps.PV_ALL_STOP, 1)]
+
+
+def test_drive_refuses_row_without_position(app, fake_epics, warnings_shown):
+    ep = fake_epics()
+    dlg = _dialog([SampleRow(name="NoPos"), SampleRow(name="B", sx=7.0, sy=8.0)])
+    dlg._drive_to_table()
+    assert ep.puts == []
+    dlg._row_spin.setValue(2)                 # 1-based, like the table header
+    dlg._drive_to_table()
+    assert ep.puts == [(sps.PV_SX_VAL, 7.0), (sps.PV_SY_VAL, 8.0)]
+
+
+@pytest.mark.parametrize("mode, src", [
+    ("usaxs", (sps.PV_USAXS_HSLIT, sps.PV_USAXS_VSLIT, sps.PV_USAXS_HGSLIT, sps.PV_USAXS_VGSLIT)),
+    ("saxswaxs", (sps.PV_SAXS_HSLIT, sps.PV_SAXS_VSLIT, sps.PV_SAXS_HGSLIT, sps.PV_SAXS_VGSLIT)),
+])
+def test_slit_presets_also_set_guard_slits(app, fake_epics, warnings_shown, mode, src):
+    h, v, hg, vg = 0.8, 0.4, 1.1, 0.6
+    ep = fake_epics({**IDLE, **dict(zip(src, (h, v, hg, vg), strict=True))})
+    dlg = _dialog([SampleRow(name="A")])
+    dlg._set_slits(mode)
+    assert ep.puts == [(sps.PV_C1M8, h), (sps.PV_GSLIT1H, hg),
+                       (sps.PV_C1M7, v), (sps.PV_GSLIT1V, vg)]
+
+
+def test_slit_preset_writes_nothing_if_a_setpoint_is_unreadable(app, fake_epics, warnings_shown):
+    ep = fake_epics({**IDLE, sps.PV_USAXS_HSLIT: 0.8, sps.PV_USAXS_VSLIT: 0.4,
+                     sps.PV_USAXS_HGSLIT: 1.1})            # vgslit missing
+    dlg = _dialog([SampleRow(name="A")])
+    dlg._set_slits("usaxs")
+    assert ep.puts == []
+    assert sps.PV_USAXS_VGSLIT in dlg._status_lbl.text()
+
+
+@pytest.fixture
+def window(app):
+    win = sps.SamplePlateSetupWindow()
+    yield win
+    win._unsaved = False
+    win._hdf5_dirty = False
+    if win._survey_dlg is not None:
+        win._survey_dlg.hide()
+    win.close()
+
+
+def test_survey_position_goes_into_table_and_survives_edits(window, fake_epics, warnings_shown):
+    fake_epics({**IDLE, sps.PV_SX_RBV: 55.5, sps.PV_SY_RBV: 66.25})
+    window._on_beamline_survey()
+    dlg = window._survey_dlg
+    dlg._row_spin.setValue(2)                 # table row 2 = index 1
+    dlg._save_position()
+    assert window._table.item(1, sps.COL_SX).text() == "55.500"
+    assert window._table.item(1, sps.COL_SY).text() == "66.250"
+    # Typing the next sample's name must not undo the surveyed position.
+    window._table.item(1, sps.COL_NAME).setText("Sample2")
+    window._usaxs_time_spin.setValue(120)
+    row = window._current_set.rows[1]
+    assert (row.name, row.sx, row.sy) == ("Sample2", 55.5, 66.25)
+    assert dlg._sample_lbl.text() == "Sample2"

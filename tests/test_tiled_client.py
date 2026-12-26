@@ -251,6 +251,27 @@ def test_iter_search_pages_and_stops():
     assert [c[1]["page[limit]"] for c in session.calls] == [3, 1]
 
 
+def test_iter_search_drops_run_repeated_after_a_new_run_starts():
+    """S6: a run starting between two page requests shifts the listing by one."""
+    def entry(name):
+        return {"id": name, "attributes": {"metadata": {"selected": {"plan_name": "tune_ar"}}}}
+
+    listing = ["u3", "u2", "u1", "u0"]                     # newest first
+
+    def handler(url, params):
+        off, lim = params["page[offset]"], params["page[limit]"]
+        if off > 0 and "new" not in listing:
+            listing.insert(0, "new")                      # starts after the first page
+        data = [entry(u) for u in listing[off:off + lim]]
+        return FakeResponse(body={"data": data, "meta": {"count": len(listing)}})
+
+    runs = list(make_client(FakeSession(handler=handler)).iter_search(
+        ["tune_ar"], max_runs=100, page_size=2))
+    uids = [r.uid for r in runs]
+    assert len(uids) == len(set(uids))
+    assert set(uids) >= {"u3", "u2", "u1", "u0"}
+
+
 # --- stream data ----------------------------------------------------------------
 
 def test_stream_columns_from_fixture():
@@ -282,3 +303,35 @@ def test_list_columns_from_fixture():
     assert {"UPD", "a_stage_r", "I0"} <= set(cols)
     assert len(cols) > 50
     assert session.calls[0][0] == f"{BASE}/api/v1/search/{CAT}/uid1/primary/data"
+
+
+def test_list_columns_page_limit_within_max_page():
+    """S5: the listing never asks for more than MAX_PAGE (the server answered 300)."""
+    session = FakeSession([FakeResponse(body=fixture("primary_keys_tune_ar_4330.json"))])
+    make_client(session).list_columns("uid1", "primary")
+    assert len(session.calls) == 1
+    params = session.calls[0][1]
+    assert params["page[limit]"] <= tc.MAX_PAGE <= 300
+    assert params["page[offset]"] == 0
+
+
+def test_list_columns_pages_through_wide_streams():
+    names = [f"c{i}" for i in range(tc.MAX_PAGE + 7)]
+
+    def handler(url, params):
+        off, lim = params["page[offset]"], params["page[limit]"]
+        assert lim <= tc.MAX_PAGE
+        return FakeResponse(body={"data": [{"id": n} for n in names[off:off + lim]],
+                                  "meta": {"count": len(names)}})
+
+    session = FakeSession(handler=handler)
+    assert make_client(session).list_columns("uid1", "primary") == names
+    assert len(session.calls) == 2
+
+    def no_meta(url, params):                              # exactly one full page, no count
+        off, lim = params["page[offset]"], params["page[limit]"]
+        return FakeResponse(body={"data": [{"id": n} for n in names[:tc.MAX_PAGE][off:off + lim]]})
+
+    session = FakeSession(handler=no_meta)
+    assert make_client(session).list_columns("uid1", "primary") == names[:tc.MAX_PAGE]
+    assert len(session.calls) == 2                         # the second, empty page ends it

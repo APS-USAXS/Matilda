@@ -200,9 +200,11 @@ class ScanViewerWindow(QMainWindow):
         query = {"plan_names": plans, "since": since, "until": until,
                  "max_runs": self._cfg["scan_viewer_max_runs"]}
         if auto:
-            known = {r.uid for r in self.table.model.runs()}
+            # New runs, and listed runs that were still running at the last search
+            # and have since succeeded (review S2).  Finished runs never change.
+            settled = {r.uid for r in self.table.model.runs() if r.finished}
             def select(runs):
-                return [r.uid for r in runs if r.succeeded and r.uid not in known]
+                return [r.uid for r in runs if r.succeeded and r.uid not in settled]
         else:
             max_curves = self.query.max_curves()
             def select(runs):
@@ -236,9 +238,16 @@ class ScanViewerWindow(QMainWindow):
 
     def _on_runs_found(self, runs: list, capped: bool) -> None:
         if self._job_mode == "auto":
-            new = self.table.model.merge_runs(runs, check_new=True)
+            # A live scan of a run that has now finished is stale: drop it, so
+            # the final data are downloaded (by this job or when checked).
+            running = {r.uid for r in self.table.model.runs() if not r.finished}
+            for run in runs:
+                if run.finished and run.uid in running:
+                    self._live.pop(run.uid, None)
+            changed = self.table.model.merge_runs(runs, check_new=True)
             self.statusBar().showMessage(
-                f"Auto-refresh {time.strftime('%H:%M:%S')}: {len(new)} new runs", 10000)
+                f"Auto-refresh {time.strftime('%H:%M:%S')}: {len(changed)} new or "
+                "newly finished runs", 10000)
         else:
             checked = sd.default_selection(runs, self._registry, self.query.max_curves())
             self.table.model.set_runs(runs, checked)

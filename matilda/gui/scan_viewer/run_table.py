@@ -74,18 +74,37 @@ class RunTableModel(QAbstractTableModel):
         self.check_changed.emit()
 
     def merge_runs(self, runs: Sequence[RunSummary], check_new: bool) -> list[str]:
-        """Add runs not listed yet (auto-refresh); returns the new uids."""
-        known = {r.uid for r in self._runs}
-        new = [r for r in runs if r.uid not in known]
-        if not new:
+        """Merge a fresh search into the table (auto-refresh).
+
+        Runs not listed yet are added.  A listed run whose stored summary is
+        unfinished (no exit status: it was running at an earlier search) is
+        replaced by its fresh summary once that one is finished, so a tune
+        caught mid-run is checked, downloaded and plotted when it ends
+        (code review 2026-12, S2).  Finished runs never change and are kept.
+
+        Args:
+            runs: Runs from the search.
+            check_new: Check the added and newly finished runs that succeeded.
+
+        Returns:
+            uids of the added and the newly finished runs.
+        """
+        index = {r.uid: i for i, r in enumerate(self._runs)}
+        new = [r for r in runs if r.uid not in index]
+        finished = [r for r in runs if r.uid in index and r.finished
+                    and not self._runs[index[r.uid]].finished]
+        if not new and not finished:
             return []
         self.beginResetModel()
-        self._runs = sorted(self._runs + new, key=lambda r: r.time or 0.0, reverse=True)
+        merged = list(self._runs)
+        for run in finished:
+            merged[index[run.uid]] = run
+        self._runs = sorted(merged + new, key=lambda r: r.time or 0.0, reverse=True)
         if check_new:
-            self._checked |= {r.uid for r in new if r.succeeded}
+            self._checked |= {r.uid for r in new + finished if r.succeeded}
         self.endResetModel()
         self.check_changed.emit()
-        return [r.uid for r in new]
+        return [r.uid for r in new + finished]
 
     def set_scan(self, scan: sd.Scan) -> None:
         self._scans[scan.uid] = scan

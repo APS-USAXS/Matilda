@@ -271,3 +271,32 @@ def test_trend_breaks_at_energy_change():
     scans = [scan(4.0, 17.0, 4), scan(3.0, 21.0, 3), scan(1.0, 21.0, 1), scan(2.0, 21.0, None)]
     segments = trend_points(scans, "center", 0.005)
     assert [[p[1] for p in seg] for seg in segments] == [[1, 3], [4]]
+
+
+# --- code review 2026-12, section S ---------------------------------------------
+
+def test_close_waits_for_request_timeout(app):
+    """S1: closing waits for the request in flight, not a fixed 3 s."""
+    win = make_window(app)
+    assert win._close_wait_ms() >= 1000 * win._cfg["tiled_timeout_s"]
+    win.close()
+
+
+def test_close_during_slow_server_check_does_not_destroy_running_thread(app):
+    """S1: a server check that blocks longer than the old 3 s wait finishes before close returns."""
+
+    class Slow(ManifestSearchSession):
+        def get(self, url, params=None, timeout=None):
+            time.sleep(3.3)
+            return super().get(url, params, timeout)
+
+    cfg = config.load_config()
+    win = mw.ScanViewerWindow(
+        cfg, client_factory=lambda: TiledClient("http://tiled.test:8000", CAT,
+                                                session=Slow(), min_interval_s=0.0),
+        session_file=None, check_server=True)
+    job = win._server_job
+    assert job.isRunning()
+    win.close()
+    assert not job.isRunning()
+    app.processEvents()

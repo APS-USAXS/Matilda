@@ -17,6 +17,7 @@ so changing the selection or refreshing never downloads a run twice.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import time
 import webbrowser
@@ -44,11 +45,16 @@ from .query_panel import QueryPanel
 from .run_table import RunTable
 from .worker import ScanJob, ServerCheckJob
 
+logger = logging.getLogger(__name__)
+
 WINDOW_TITLE = "Matilda — Scan Viewer"
 SESSION_FILE = os.path.expanduser("~/.matilda_scans_session.json")
 HELP_URL = "https://github.com/APS-USAXS/Matilda/blob/main/docs/scan-viewer.md"
 # Ask before downloading more than this many runs in one go.
 CONFIRM_DOWNLOADS = 200
+# Extra time, beyond one request's timeout and throttle, that closing the window
+# waits for a running job to return (code review 2026-12, S1).
+CLOSE_MARGIN_S = 2.0
 
 
 class ScanViewerWindow(QMainWindow):
@@ -75,6 +81,7 @@ class ScanViewerWindow(QMainWindow):
         self._job: ScanJob | None = None
         self._job_mode = ""
         self._pending_fetch = False
+        self._closing = False
         self._server_job: ServerCheckJob | None = None
 
         self.setWindowTitle(WINDOW_TITLE)
@@ -168,6 +175,8 @@ class ScanViewerWindow(QMainWindow):
         return self._job is not None
 
     def _start_job(self, job: ScanJob, mode: str) -> None:
+        if self._closing:
+            return
         self._job, self._job_mode = job, mode
         job.runs_found.connect(self._on_runs_found)
         job.scan_ready.connect(self._on_scan)
@@ -310,6 +319,8 @@ class ScanViewerWindow(QMainWindow):
     # --- server status --------------------------------------------------------------
 
     def _check_server(self) -> None:
+        if self._closing:
+            return
         job = ServerCheckJob(self._client_factory, self)
         job.checked.connect(self._on_server_info)
         job.failed.connect(lambda msg: self.query.set_server_status(msg, ok=False))
@@ -369,14 +380,36 @@ class ScanViewerWindow(QMainWindow):
         except (TypeError, ValueError):
             pass
 
+    def _close_wait_ms(self) -> int:
+        """How long closing waits for a running job, in ms.
+
+        A job is cancelled between requests only, so the request in flight
+        must be allowed to finish or time out: the client's timeout plus its
+        throttle interval plus ``CLOSE_MARGIN_S``.  Destroying a ``QThread``
+        that still runs aborts the process (code review 2026-12, S1).
+        """
+        timeout = float(self._cfg.get("tiled_timeout_s", 10) or 10)
+        interval = float(self._cfg.get("tiled_min_interval_s", 0) or 0)
+        return int(1000 * (timeout + interval + CLOSE_MARGIN_S))
+
     def closeEvent(self, event) -> None:
+        self._closing = True                              # no new jobs from here on
+        self._pending_fetch = False
         self._auto_timer.stop()
-        for job in (self._job, self._server_job):
+        jobs = [job for job in (self._job, self._server_job) if job is not None]
+        for job in jobs:
             try:
-                if job is not None and job.isRunning():
-                    if hasattr(job, "cancel"):
-                        job.cancel()
-                    job.wait(3000)
+                if job.isRunning() and hasattr(job, "cancel"):
+                    job.cancel()
+            except RuntimeError:
+                pass                                      # already deleted by Qt
+        wait_ms = self._close_wait_ms()
+        for job in jobs:
+            try:
+                if job.isRunning():
+                    self.statusBar().showMessage("Waiting for the Tiled server to answer…")
+                    if not job.wait(wait_ms):
+                        logger.warning("Scan viewer job still running after %d ms", wait_ms)
             except RuntimeError:
                 pass                                      # already deleted by Qt
         self._save_session()

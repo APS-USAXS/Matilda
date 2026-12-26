@@ -432,10 +432,18 @@ def findProperBlankScan(scan_path, scan_filename, ListOfBlanks):
         logging.warning(f"Could not parse sample filename: {scan_filename} to find its number. Proceeding without blank.")
     else:
         logging.debug(f"Parsed sample {scan_filename}: base='{sample_base}', num={sample_num}, ext='{sample_ext}'")
+        def _user_root(folder):
+            # Two levels up groups one user's data.  A folder directly under a
+            # drive root (C:\\data, /data) has no such level: fall back to the
+            # highest ancestor there is instead of raising IndexError.
+            parents = Path(folder).parents
+            return parents[min(1, len(parents) - 1)] if len(parents) else Path(folder)
+
+        scan_root = _user_root(scan_path)
         candidate_blanks = []
         for bl_path, bl_filename in ListOfBlanks:
             #if bl_path == scan_path:  # Blank must be in the same path
-            if Path(bl_path).parents[1] == Path(scan_path).parents[1]:                  # new setup - they just need to be in the same user folder, not whole. paths  
+            if _user_root(bl_path) == scan_root:                  # new setup - they just need to be in the same user folder, not whole. paths  
                 blank_base, blank_num, blank_ext = _parse_filename_info(bl_filename)
                 if blank_base and blank_num is not None and blank_ext == sample_ext:
                     if blank_num < sample_num:

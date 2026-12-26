@@ -510,6 +510,15 @@ def _read_set_from_group(grp) -> SampleSet:
     return ss
 
 
+def _check_set_names(sets: dict) -> None:
+    """Raise ValueError for a set name that cannot be an HDF5 group name."""
+    for name in sets:
+        if not isinstance(name, str) or not name.strip() or "/" in name or name in (".", ".."):
+            raise ValueError(
+                f"Invalid sample-set name {name!r}: a set name must not be empty "
+                "and must not contain '/'.")
+
+
 def save_state_to_hdf5(path: str, sets: dict[str, SampleSet],
                         current_set: "SampleSet | None" = None,
                         export_order: str = "USAXS-SAXS-WAXS",
@@ -518,7 +527,29 @@ def save_state_to_hdf5(path: str, sets: dict[str, SampleSet],
                         timing: dict | None = None,
                         hook: dict | None = None) -> None:
     """Save full tool state to HDF5: saved sets, current set, export controls,
-    timing constants, and hook function settings."""
+    timing constants, and hook function settings.
+
+    Set names are checked before anything is written, and the file is written
+    to a temporary name and then renamed, so a failure leaves an existing
+    file untouched.
+
+    Raises:
+        ValueError: a set name is empty or contains '/'.
+    """
+    _check_set_names(sets)
+    tmp = f"{path}.tmp-{os.getpid()}"
+    try:
+        _write_state_file(tmp, sets, current_set, export_order, cmd_filename,
+                          export_list_mode, timing, hook)
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
+
+
+def _write_state_file(path, sets, current_set, export_order, cmd_filename,
+                      export_list_mode, timing, hook) -> None:
     with h5py.File(path, "w") as f:
         f.attrs["creator"] = "Matilda SamplePlateSetup"
         f.attrs["version"] = SAMPLE_PLATE_FILE_VERSION
@@ -618,15 +649,26 @@ def load_sets_from_hdf5(path: str) -> dict[str, SampleSet]:
 # Command file generation
 # ---------------------------------------------------------------------------
 
-def check_for_blanks(sample_set: SampleSet) -> str:
-    """Return a warning string if there are not enough blank measurements."""
+def check_for_blanks(sample_sets: "SampleSet | list[SampleSet]") -> str:
+    """Return a warning string if there are not enough blank measurements.
+
+    Accepts one set or all sets being exported; the rows are pooled.  Only
+    rows that will be exported (name and both positions) count.
+    """
+    if isinstance(sample_sets, SampleSet):
+        sample_sets = [sample_sets]
     warnings = []
-    usaxs_names = [r.name for r in sample_set.rows
-                   if r.name and (sample_set.usaxs_all or r.usaxs)]
-    saxs_names = [r.name for r in sample_set.rows
-                  if r.name and (sample_set.saxs_all or r.saxs)]
-    waxs_names = [r.name for r in sample_set.rows
-                  if r.name and (sample_set.waxs_all or r.waxs)]
+    usaxs_names, saxs_names, waxs_names = [], [], []
+    for ss in sample_sets:
+        for r in ss.rows:
+            if not (r.name and has_position(r)):
+                continue
+            if ss.usaxs_all or r.usaxs:
+                usaxs_names.append(r.name)
+            if ss.saxs_all or r.saxs:
+                saxs_names.append(r.name)
+            if ss.waxs_all or r.waxs:
+                waxs_names.append(r.name)
 
     blank_re = re.compile(r"(blank|empty)", re.IGNORECASE)
 
@@ -651,11 +693,24 @@ def check_for_blanks(sample_set: SampleSet) -> str:
 def generate_command_file(sets_to_export: list[SampleSet],
                           export_order: str = "USAXS-SAXS-WAXS",
                           include_header: bool = True,
-                          hook_offsets: list | None = None) -> str:
-    """Generate the ASCII command file content for one or more SampleSets."""
+                          hook_offsets: list | None = None,
+                          default_thickness: float = DEFAULT_THICKNESS) -> str:
+    """Generate the ASCII command file content for one or more SampleSets.
+
+    Args:
+        default_thickness: thickness [mm] written for rows whose thickness is
+            blank, zero or negative.
+
+    The experiment name and hook suffixes are written through
+    :func:`sanitize_sample_name`, like sample names, so quotes and spaces
+    cannot break the command-file syntax.
+    """
+    if not (default_thickness > 0):
+        default_thickness = DEFAULT_THICKNESS
     lines = []
     if include_header:
-        exp_name = sets_to_export[0].name if sets_to_export else "experiment"
+        exp_name = (sanitize_sample_name(sets_to_export[0].name) if sets_to_export
+                    else "") or "experiment"
         lines += [
             f'        CURRENT_EXPERIMENT_NAME "{exp_name}"',
             "        # This file runs USAXS, SAXS and WAXS scans according to the syntax shown below",
@@ -677,23 +732,27 @@ def generate_command_file(sets_to_export: list[SampleSet],
 
     for ss in sets_to_export:
         lines.append("")
-        lines += _write_commands_for_set(ss, export_order)
+        lines += _write_commands_for_set(ss, export_order, default_thickness=default_thickness)
 
     if hook_offsets:
         for (dsx, dsy, suffix, enabled) in hook_offsets:
             if not enabled:
                 continue
+            suffix = sanitize_sample_name(str(suffix))
             lines.append("")
             lines.append(f"        # Hook offset: SX+{dsx:.2f}, SY+{dsy:.2f}, suffix='{suffix}'")
             for ss in sets_to_export:
-                lines += _write_commands_for_set(ss, export_order, sx_offset=dsx, sy_offset=dsy, name_suffix=suffix)
+                lines += _write_commands_for_set(ss, export_order, sx_offset=dsx, sy_offset=dsy,
+                                                 name_suffix=suffix,
+                                                 default_thickness=default_thickness)
 
     return "\n".join(lines)
 
 
 def _write_commands_for_set(ss: SampleSet, export_order: str,
                             sx_offset: float = 0.0, sy_offset: float = 0.0,
-                            name_suffix: str = "") -> list[str]:
+                            name_suffix: str = "",
+                            default_thickness: float = DEFAULT_THICKNESS) -> list[str]:
     lines = []
 
     # A row is exported only with a name and both positions (Igor skips rows
@@ -711,19 +770,19 @@ def _write_commands_for_set(ss: SampleSet, export_order: str,
                 if r.name and has_position(r) and (ss.waxs_all or r.waxs)]
 
     def fmt_usaxs(r: SampleRow):
-        t = r.thickness if r.thickness > 0 else DEFAULT_THICKNESS
+        t = r.thickness if r.thickness > 0 else default_thickness
         sx = r.sx + sx_offset
         sy = r.sy + sy_offset
         return f'      USAXSscan      {sx:.3f}      {sy:.3f}      {t:.3f}      "{r.name}{name_suffix}"'
 
     def fmt_saxs(r: SampleRow):
-        t = r.thickness if r.thickness > 0 else DEFAULT_THICKNESS
+        t = r.thickness if r.thickness > 0 else default_thickness
         sx = r.sx + sx_offset
         sy = r.sy + sy_offset
         return f'      saxsExp        {sx:.3f}      {sy:.3f}      {t:.3f}      "{r.name}{name_suffix}"'
 
     def fmt_waxs(r: SampleRow):
-        t = r.thickness if r.thickness > 0 else DEFAULT_THICKNESS
+        t = r.thickness if r.thickness > 0 else default_thickness
         sx = r.sx + sx_offset
         sy = r.sy + sy_offset
         return f'      waxsExp        {sx:.3f}      {sy:.3f}      {t:.3f}      "{r.name}{name_suffix}"'
@@ -775,7 +834,7 @@ def _write_commands_for_set(ss: SampleSet, export_order: str,
         lines.append("        #Combined USAXS - SAXS - WAXS measurements")
         lines.append("")
         for r in usaxs_rows():
-            t = r.thickness if r.thickness > 0 else DEFAULT_THICKNESS
+            t = r.thickness if r.thickness > 0 else default_thickness
             sx = r.sx + sx_offset
             sy = r.sy + sy_offset
             lines.append(f'      USAXSscan      {sx:.3f}      {sy:.3f}      {t:.3f}      "{r.name}{name_suffix}"')
@@ -892,6 +951,7 @@ class SampleTable(QTableWidget):
         self.customContextMenuRequested.connect(self._show_context_menu)
         self.cellChanged.connect(self._on_cell_changed)
         self._block_signals = False
+        self.default_thickness = DEFAULT_THICKNESS   # mm, for inserted rows
 
     def _on_cell_changed(self, row, col):
         if not self._block_signals:
@@ -919,7 +979,8 @@ class SampleTable(QTableWidget):
         self.setItem(r, COL_NAME, QTableWidgetItem(row.name))
         self.setItem(r, COL_SX, QTableWidgetItem(_fmt_pos(row.sx)))
         self.setItem(r, COL_SY, QTableWidgetItem(_fmt_pos(row.sy)))
-        self.setItem(r, COL_THICK, QTableWidgetItem(f"{row.thickness:.3f}"))
+        self.setItem(r, COL_THICK, QTableWidgetItem(
+            f"{row.thickness:.3f}" if row.thickness > 0 else ""))   # empty = default
         for col, val in ((COL_USAXS, row.usaxs), (COL_SAXS, row.saxs), (COL_WAXS, row.waxs)):
             chk = QCheckBox()
             chk.setChecked(val)
@@ -949,13 +1010,18 @@ class SampleTable(QTableWidget):
                 name=txt(COL_NAME),
                 sx=_finite_or_none(txt(COL_SX)),     # empty cell -> None
                 sy=_finite_or_none(txt(COL_SY)),
-                thickness=num(COL_THICK, DEFAULT_THICKNESS),
+                thickness=num(COL_THICK, 0.0),      # blank -> default at export
                 usaxs=chk(COL_USAXS),
                 saxs=chk(COL_SAXS),
                 waxs=chk(COL_WAXS),
                 metadata=txt(COL_META),
             ))
         return rows
+
+    def selected_row(self) -> int | None:
+        """First selected row (0-based), or None if nothing is selected."""
+        rows = [ix.row() for ix in self.selectionModel().selectedIndexes()]
+        return min(rows) if rows else None
 
     def _current_row(self):
         rows = self.selectedItems()
@@ -969,7 +1035,7 @@ class SampleTable(QTableWidget):
         self.setItem(r, COL_NAME, QTableWidgetItem(""))
         self.setItem(r, COL_SX, QTableWidgetItem(""))
         self.setItem(r, COL_SY, QTableWidgetItem(""))
-        self.setItem(r, COL_THICK, QTableWidgetItem(f"{DEFAULT_THICKNESS:.3f}"))
+        self.setItem(r, COL_THICK, QTableWidgetItem(f"{self.default_thickness:.3f}"))
         for col, val in ((COL_USAXS, True), (COL_SAXS, True), (COL_WAXS, True)):
             chk = QCheckBox()
             chk.setChecked(val)
@@ -985,7 +1051,7 @@ class SampleTable(QTableWidget):
         self.setItem(r, COL_NAME, QTableWidgetItem(""))
         self.setItem(r, COL_SX, QTableWidgetItem(""))
         self.setItem(r, COL_SY, QTableWidgetItem(""))
-        self.setItem(r, COL_THICK, QTableWidgetItem(f"{DEFAULT_THICKNESS:.3f}"))
+        self.setItem(r, COL_THICK, QTableWidgetItem(f"{self.default_thickness:.3f}"))
         for col, val in ((COL_USAXS, True), (COL_SAXS, True), (COL_WAXS, True)):
             chk = QCheckBox()
             chk.setChecked(val)
@@ -2164,6 +2230,10 @@ class SamplePlateSetupWindow(QMainWindow):
         self._default_thick.setRange(0, 20)
         self._default_thick.setValue(DEFAULT_THICKNESS)
         self._default_thick.setSuffix(" mm")
+        self._default_thick.setToolTip("Thickness for new rows, and written to the command\n"
+                                       "file for rows whose thickness is empty or 0.")
+        self._default_thick.valueChanged.connect(
+            lambda v: setattr(self._table, "default_thickness", v))
         scan_form.addRow("Default sample thickness:", self._default_thick)
         tab2_lay.addWidget(scan_grp)
 
@@ -2266,6 +2336,7 @@ class SamplePlateSetupWindow(QMainWindow):
                      self._usaxs_retune_spin, self._swaxs_retune_spin):
             spin.valueChanged.connect(self._mark_settings_dirty)
         self._retune_every_n_spin.valueChanged.connect(self._mark_settings_dirty)
+        self._default_thick.valueChanged.connect(self._mark_settings_dirty)
         self._hook_enabled.stateChanged.connect(self._mark_settings_dirty)
         for chk, dsx_s, dsy_s, suf_e in self._hook_rows:
             chk.stateChanged.connect(self._mark_settings_dirty)
@@ -2422,7 +2493,7 @@ class SamplePlateSetupWindow(QMainWindow):
             n = dlg.total()
             rows = []
             for i, (cx, cy) in enumerate(centers):
-                rows.append(SampleRow(name="", sx=cx, sy=cy))
+                rows.append(SampleRow(name="", sx=cx, sy=cy, thickness=self._default_thick.value()))
         elif plate_name == "AgBehenateLaB6":
             rows = [SampleRow(name="AgBehenateLaB6", sx=20.0, sy=20.0, usaxs=False)]
         elif defn is not None:
@@ -2430,11 +2501,11 @@ class SamplePlateSetupWindow(QMainWindow):
             rows = []
             for i in range(min(n, len(centers))):
                 cx, cy = centers[i]
-                rows.append(SampleRow(name="", sx=cx, sy=cy))
+                rows.append(SampleRow(name="", sx=cx, sy=cy, thickness=self._default_thick.value()))
             while len(rows) < n:
-                rows.append(SampleRow())
+                rows.append(SampleRow(thickness=self._default_thick.value()))
         else:
-            rows = [SampleRow() for _ in range(n)]
+            rows = [SampleRow(thickness=self._default_thick.value()) for _ in range(n)]
 
         self._current_set = SampleSet(name=self._set_name_edit.text(), rows=rows)
         self._sync_flags_to_set(self._current_set)
@@ -2459,33 +2530,150 @@ class SamplePlateSetupWindow(QMainWindow):
         self._status_lbl.setText(f"Added {n} new lines")
 
     def _on_plate_clicked(self, sx: float, sy: float):
-        row = self._table.currentRow()
-        self._table.set_position_for_current_row(sx, sy)
-        self._status_lbl.setText(f"Set row {row}: SX={sx:.3f} SY={sy:.3f}")
+        row = self._table.selected_row()
+        if row is None:
+            # Never fall back to "the last row": that silently overwrote it.
+            self._status_lbl.setText("Select a table row first, then click the plate.")
+            return
+        self._table.set_position_for_row(row, sx, sy)
+        self._status_lbl.setText(f"Set row {row + 1}: SX={sx:.3f} SY={sy:.3f}")
         self._canvas.update_markers(self._table.get_sample_set(), row)
 
     def _on_save_set(self):
         """Save current set into in-memory store (and to HDF5 if file is open)."""
-        name = self._set_name_edit.text().strip()
-        if not name:
+        if not self._set_name_edit.text().strip():
             QMessageBox.warning(self, "Name required", "Please enter a set name.")
             return
+        name = self._store_current_set()
+        if name is None:
+            return
+        if self._hdf5_path and not self._write_state(self._hdf5_path):
+            return
+        self._status_lbl.setText(f"Saved set '{name}'")
+        self._unsaved = False
+
+    def _store_current_set(self) -> str | None:
+        """Copy the table and flags into the current set and store it under its name.
+
+        Returns the name used, or None (with a warning) if the name cannot be
+        an HDF5 group name.
+        """
+        name = self._set_name_edit.text().strip() or "MySamples"
+        if "/" in name or name in (".", ".."):
+            QMessageBox.warning(self, "Invalid set name",
+                                f"The set name {name!r} cannot be saved: it must not "
+                                "contain '/'. Please rename the set.")
+            return None
         self._current_set.name = name
         self._current_set.rows = self._table.get_sample_set()
         self._sync_flags_to_set(self._current_set)
         self._saved_sets[name] = self._current_set.copy()
         self._multi_export.set_saved_sets(list(self._saved_sets.keys()))
-        if self._hdf5_path:
+        return name
+
+    def _timing_dict(self) -> dict:
+        return {
+            "usaxs_time": self._usaxs_time_spin.value(),
+            "saxs_time": self._saxs_time_spin.value(),
+            "waxs_time": self._waxs_time_spin.value(),
+            "usaxs_overhead": self._usaxs_overhead_spin.value(),
+            "saxs_overhead": self._saxs_overhead_spin.value(),
+            "waxs_overhead": self._waxs_overhead_spin.value(),
+            "move_speed": self._move_speed_spin.value(),
+            "geom_switch": self._geom_switch_spin.value(),
+            "retune_interval": self._retune_interval_spin.value(),
+            "retune_every_n": self._retune_every_n_spin.value(),
+            "usaxs_retune_time": self._usaxs_retune_spin.value(),
+            "swaxs_retune_time": self._swaxs_retune_spin.value(),
+            "default_thickness": self._default_thick.value(),
+        }
+
+    def _hook_dict(self) -> dict:
+        return {
+            "enabled": self._hook_enabled.isChecked(),
+            "rows": [
+                (chk.isChecked(), dsx_s.value(), dsy_s.value(), suf_e.text())
+                for chk, dsx_s, dsy_s, suf_e in self._hook_rows
+            ],
+        }
+
+    def _write_state(self, path: str) -> bool:
+        """Write the full tool state (sets, export controls, timing, hook) to *path*.
+
+        Every save path writes timing and hook, so no save strips them from a
+        file.  Shows an error dialog and returns False on failure.
+        """
+        try:
             save_state_to_hdf5(
-                self._hdf5_path,
+                path,
                 self._saved_sets,
                 current_set=self._current_set,
                 export_order=self._order_combo.currentText(),
                 cmd_filename=self._cmd_fname.text().strip() or DEFAULT_CMD_FILENAME,
                 export_list_mode=self._export_list.isChecked(),
+                timing=self._timing_dict(),
+                hook=self._hook_dict(),
             )
-        self._status_lbl.setText(f"Saved set '{name}'")
-        self._unsaved = False
+        except Exception as exc:
+            QMessageBox.critical(self, "Save failed", f"Could not save\n{path}\n\n{exc}")
+            return False
+        return True
+
+    def _read_state(self, path: str) -> dict | None:
+        """load_state_from_hdf5 with an error dialog instead of a traceback."""
+        try:
+            return load_state_from_hdf5(path)
+        except Exception as exc:
+            QMessageBox.critical(self, "Load failed",
+                                 f"Could not read\n{path}\n\n{type(exc).__name__}: {exc}")
+            return None
+
+    def _apply_state(self, state: dict):
+        """Show a loaded tool state: sets, export controls, current set, timing, hook."""
+        self._saved_sets = state["saved_sets"]
+        self._multi_export.set_saved_sets(list(self._saved_sets.keys()))
+        idx = self._order_combo.findText(str(state["export_order"]))
+        if idx >= 0:
+            self._order_combo.setCurrentIndex(idx)
+        self._cmd_fname.setText(str(state["cmd_filename"]))
+        if state["export_list_mode"]:
+            self._export_list.setChecked(True)
+        else:
+            self._export_current.setChecked(True)
+        # Prefer the saved current_set, fall back to the first saved set.
+        cur = state["current_set"]
+        if cur is None and self._saved_sets:
+            cur = next(iter(self._saved_sets.values())).copy()
+        if cur is not None:
+            self._show_set(cur)
+        t = state.get("timing")
+        if t:
+            for key, spin in (("usaxs_time", self._usaxs_time_spin),
+                              ("saxs_time", self._saxs_time_spin),
+                              ("waxs_time", self._waxs_time_spin),
+                              ("usaxs_overhead", self._usaxs_overhead_spin),
+                              ("saxs_overhead", self._saxs_overhead_spin),
+                              ("waxs_overhead", self._waxs_overhead_spin),
+                              ("move_speed", self._move_speed_spin),
+                              ("geom_switch", self._geom_switch_spin),
+                              ("retune_interval", self._retune_interval_spin),
+                              ("usaxs_retune_time", self._usaxs_retune_spin),
+                              ("swaxs_retune_time", self._swaxs_retune_spin),
+                              ("default_thickness", self._default_thick)):
+                if key in t:
+                    spin.setValue(float(t[key]))
+            if "retune_every_n" in t:
+                self._retune_every_n_spin.setValue(int(t["retune_every_n"]))
+        h = state.get("hook")
+        if h:
+            self._hook_enabled.setChecked(bool(h.get("enabled", False)))
+            for i, (chk, dsx_s, dsy_s, suf_e) in enumerate(self._hook_rows):
+                if i < len(h.get("rows", [])):
+                    en, dsx, dsy, suffix = h["rows"][i]
+                    chk.setChecked(bool(en))
+                    dsx_s.setValue(float(dsx))
+                    dsy_s.setValue(float(dsy))
+                    suf_e.setText(str(suffix))
 
     def _on_load_set(self):
         names = list(self._saved_sets.keys())
@@ -2556,21 +2744,48 @@ class SamplePlateSetupWindow(QMainWindow):
             self._table.load_from_sample_set(self._current_set)
         return True
 
-    def _on_preview(self):
-        sets = self._collect_sets_for_export()
-        if not sets:
-            return
-        if not self._validate_and_sanitize_for_export(sets):
-            return
-        warn = check_for_blanks(sets[0])
-        if warn:
-            self._status_lbl.setText(warn)
-        content = generate_command_file(
+    def _command_text(self, sets: list[SampleSet], include_header: bool = True) -> str:
+        """Command-file text for *sets* with the current export options."""
+        return generate_command_file(
             sets,
             export_order=self._order_combo.currentText(),
-            include_header=True,
+            include_header=include_header,
             hook_offsets=self._get_hook_offsets(),
+            default_thickness=self._default_thick.value(),
         )
+
+    def _sets_ready_for_export(self) -> list[SampleSet]:
+        """Collect, sanitise and blank-check the sets to export ([] = abort)."""
+        sets = self._collect_sets_for_export()
+        if not sets or not self._validate_and_sanitize_for_export(sets):
+            return []
+        warn = check_for_blanks(sets)
+        if warn:
+            self._status_lbl.setText(warn)
+        return sets
+
+    def _write_text_file(self, path: str, content: str, append: bool = False) -> bool:
+        try:
+            if append:
+                existing = ""
+                if os.path.exists(path):
+                    with open(path, "r", encoding="utf-8") as f:
+                        existing = f.read()
+                content = existing + "\n\n###  Appended commands\n\n" + content
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(content)
+        except OSError as exc:
+            QMessageBox.critical(self, "Export failed", f"Could not write\n{path}\n\n{exc}")
+            return False
+        self._last_export_dir = os.path.dirname(path)
+        self._settings.setValue("last_export_dir", self._last_export_dir)
+        return True
+
+    def _on_preview(self):
+        sets = self._sets_ready_for_export()
+        if not sets:
+            return
+        content = self._command_text(sets)
         dlg = QDialog(self)
         dlg.setWindowTitle("Command File Preview")
         dlg.resize(700, 500)
@@ -2594,87 +2809,41 @@ class SamplePlateSetupWindow(QMainWindow):
         return result
 
     def _on_export(self):
-        sets = self._collect_sets_for_export()
+        sets = self._sets_ready_for_export()
         if not sets:
             return
-        if not self._validate_and_sanitize_for_export(sets):
-            return
-        warn = check_for_blanks(sets[0])
-        if warn:
-            self._status_lbl.setText(warn)
-        content = generate_command_file(
-            sets,
-            export_order=self._order_combo.currentText(),
-            include_header=True,
-            hook_offsets=self._get_hook_offsets(),
-        )
+        content = self._command_text(sets)
         init_path = os.path.join(self._last_export_dir, DEFAULT_CMD_FILENAME)
         path, _ = QFileDialog.getSaveFileName(
             self, "Export command file", init_path,
             "Command files (*.mac);;All files (*)")
-        if not path:
-            return
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(content)
-        self._last_export_dir = os.path.dirname(path)
-        self._settings.setValue("last_export_dir", self._last_export_dir)
-        self._status_lbl.setText(f"Exported command file: {path}")
+        if path and self._write_text_file(path, content):
+            self._status_lbl.setText(f"Exported command file: {path}")
 
     def _on_export_named(self):
-        sets = self._collect_sets_for_export()
+        sets = self._sets_ready_for_export()
         if not sets:
             return
-        if not self._validate_and_sanitize_for_export(sets):
-            return
-        warn = check_for_blanks(sets[0])
-        if warn:
-            self._status_lbl.setText(warn)
-        content = generate_command_file(
-            sets,
-            export_order=self._order_combo.currentText(),
-            include_header=True,
-            hook_offsets=self._get_hook_offsets(),
-        )
+        content = self._command_text(sets)
         fname = self._cmd_fname.text().strip() or DEFAULT_CMD_FILENAME
         init_dir = self._last_export_dir or ""
         path, _ = QFileDialog.getSaveFileName(
             self, "Save command file", os.path.join(init_dir, fname),
             "Command files (*.mac);;All files (*)")
-        if path:
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(content)
-            self._last_export_dir = os.path.dirname(path)
-            self._settings.setValue("last_export_dir", self._last_export_dir)
+        if path and self._write_text_file(path, content):
             self._status_lbl.setText(f"Exported: {path}")
 
     def _on_export_append(self):
-        sets = self._collect_sets_for_export()
+        sets = self._sets_ready_for_export()
         if not sets:
             return
-        if not self._validate_and_sanitize_for_export(sets):
-            return
-        content_new = generate_command_file(
-            sets,
-            export_order=self._order_combo.currentText(),
-            include_header=False,
-            hook_offsets=self._get_hook_offsets(),
-        )
+        content_new = self._command_text(sets, include_header=False)
         fname = self._cmd_fname.text().strip() or DEFAULT_CMD_FILENAME
         init_dir = self._last_export_dir or ""
         path, _ = QFileDialog.getSaveFileName(
             self, "Append to command file", os.path.join(init_dir, fname),
             "Command files (*.mac);;All files (*)")
-        if path:
-            existing = ""
-            if os.path.exists(path):
-                with open(path, "r", encoding="utf-8") as f:
-                    existing = f.read()
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(existing)
-                f.write("\n\n###  Appended commands\n\n")
-                f.write(content_new)
-            self._last_export_dir = os.path.dirname(path)
-            self._settings.setValue("last_export_dir", self._last_export_dir)
+        if path and self._write_text_file(path, content_new, append=True):
             self._status_lbl.setText(f"Appended to: {path}")
 
     def _on_beamline_survey(self):
@@ -2719,26 +2888,14 @@ class SamplePlateSetupWindow(QMainWindow):
             self, "Open HDF5 file", "", "HDF5 files (*.h5 *.hdf5);;All files (*)")
         if not path:
             return
-        state = load_state_from_hdf5(path)
+        state = self._read_state(path)
+        if state is None:
+            return
+        settings_dirty = self._hdf5_dirty      # this is not the settings file
+        self._apply_state(state)
+        self._hdf5_dirty = settings_dirty
+        self._update_settings_label()
         self._hdf5_path = path
-        self._saved_sets = state["saved_sets"]
-        self._multi_export.set_saved_sets(list(self._saved_sets.keys()))
-        # Restore export controls
-        order = state["export_order"]
-        idx = self._order_combo.findText(order)
-        if idx >= 0:
-            self._order_combo.setCurrentIndex(idx)
-        self._cmd_fname.setText(state["cmd_filename"])
-        if state["export_list_mode"]:
-            self._export_list.setChecked(True)
-        else:
-            self._export_current.setChecked(True)
-        # Restore current set (prefer saved current_set, fall back to first saved set)
-        cur = state["current_set"]
-        if cur is None and self._saved_sets:
-            cur = next(iter(self._saved_sets.values())).copy()
-        if cur is not None:
-            self._show_set(cur)
         self._status_lbl.setText(
             f"Loaded {len(self._saved_sets)} set(s) from {os.path.basename(path)}")
         self._unsaved = False
@@ -2747,28 +2904,24 @@ class SamplePlateSetupWindow(QMainWindow):
         if self._hdf5_path is None:
             self._on_save_hdf5_as()
             return
-        name = self._set_name_edit.text().strip() or "MySamples"
-        self._current_set.rows = self._table.get_sample_set()
-        self._sync_flags_to_set(self._current_set)
-        self._saved_sets[name] = self._current_set.copy()
-        save_state_to_hdf5(
-            self._hdf5_path,
-            self._saved_sets,
-            current_set=self._current_set,
-            export_order=self._order_combo.currentText(),
-            cmd_filename=self._cmd_fname.text().strip() or DEFAULT_CMD_FILENAME,
-            export_list_mode=self._export_list.isChecked(),
-        )
-        self._status_lbl.setText(f"Saved to {self._hdf5_path}")
-        self._unsaved = False
+        if self._store_current_set() is None:
+            return
+        if self._write_state(self._hdf5_path):
+            self._status_lbl.setText(f"Saved to {self._hdf5_path}")
+            self._unsaved = False
 
     def _on_save_hdf5_as(self):
         path, _ = QFileDialog.getSaveFileName(
             self, "Save HDF5 file", "sample_positions.h5",
             "HDF5 files (*.h5 *.hdf5);;All files (*)")
-        if path:
+        if not path:
+            return
+        if self._store_current_set() is None:
+            return
+        if self._write_state(path):
             self._hdf5_path = path
-            self._on_save_hdf5()
+            self._status_lbl.setText(f"Saved to {path}")
+            self._unsaved = False
 
     def _on_import_cmdfile(self):
         path, _ = QFileDialog.getOpenFileName(
@@ -2867,41 +3020,10 @@ class SamplePlateSetupWindow(QMainWindow):
             "HDF5 files (*.hdf5 *.h5);;All files (*)")
         if not path:
             return
-        self._current_set.rows = self._table.get_sample_set()
-        self._sync_flags_to_set(self._current_set)
-        self._saved_sets[self._current_set.name] = self._current_set.copy()
-        timing = {
-            "usaxs_time": self._usaxs_time_spin.value(),
-            "saxs_time": self._saxs_time_spin.value(),
-            "waxs_time": self._waxs_time_spin.value(),
-            "usaxs_overhead": self._usaxs_overhead_spin.value(),
-            "saxs_overhead": self._saxs_overhead_spin.value(),
-            "waxs_overhead": self._waxs_overhead_spin.value(),
-            "move_speed": self._move_speed_spin.value(),
-            "geom_switch": self._geom_switch_spin.value(),
-            "retune_interval": self._retune_interval_spin.value(),
-            "retune_every_n": self._retune_every_n_spin.value(),
-            "usaxs_retune_time": self._usaxs_retune_spin.value(),
-            "swaxs_retune_time": self._swaxs_retune_spin.value(),
-            "default_thickness": self._default_thick.value(),
-        }
-        hook = {
-            "enabled": self._hook_enabled.isChecked(),
-            "rows": [
-                (chk.isChecked(), dsx_s.value(), dsy_s.value(), suf_e.text())
-                for chk, dsx_s, dsy_s, suf_e in self._hook_rows
-            ],
-        }
-        save_state_to_hdf5(
-            path,
-            self._saved_sets,
-            current_set=self._current_set,
-            export_order=self._order_combo.currentText(),
-            cmd_filename=self._cmd_fname.text().strip() or DEFAULT_CMD_FILENAME,
-            export_list_mode=self._export_list.isChecked(),
-            timing=timing,
-            hook=hook,
-        )
+        if self._store_current_set() is None:
+            return
+        if not self._write_state(path):
+            return
         self._settings_hdf5_path = path
         self._hdf5_dirty = False
         self._update_settings_label()
@@ -2914,50 +3036,10 @@ class SamplePlateSetupWindow(QMainWindow):
             "HDF5 files (*.hdf5 *.h5);;All files (*)")
         if not path:
             return
-        state = load_state_from_hdf5(path)
-        self._saved_sets = state["saved_sets"]
-        self._multi_export.set_saved_sets(list(self._saved_sets.keys()))
-        order = state["export_order"]
-        idx = self._order_combo.findText(order)
-        if idx >= 0:
-            self._order_combo.setCurrentIndex(idx)
-        self._cmd_fname.setText(state["cmd_filename"])
-        if state["export_list_mode"]:
-            self._export_list.setChecked(True)
-        else:
-            self._export_current.setChecked(True)
-        cur = state["current_set"]
-        if cur is None and self._saved_sets:
-            cur = next(iter(self._saved_sets.values())).copy()
-        if cur is not None:
-            self._show_set(cur)
-        # Restore timing constants
-        t = state.get("timing")
-        if t:
-            if "usaxs_time" in t: self._usaxs_time_spin.setValue(float(t["usaxs_time"]))
-            if "saxs_time" in t: self._saxs_time_spin.setValue(float(t["saxs_time"]))
-            if "waxs_time" in t: self._waxs_time_spin.setValue(float(t["waxs_time"]))
-            if "usaxs_overhead" in t: self._usaxs_overhead_spin.setValue(float(t["usaxs_overhead"]))
-            if "saxs_overhead" in t: self._saxs_overhead_spin.setValue(float(t["saxs_overhead"]))
-            if "waxs_overhead" in t: self._waxs_overhead_spin.setValue(float(t["waxs_overhead"]))
-            if "move_speed" in t: self._move_speed_spin.setValue(float(t["move_speed"]))
-            if "geom_switch" in t: self._geom_switch_spin.setValue(float(t["geom_switch"]))
-            if "retune_interval" in t: self._retune_interval_spin.setValue(float(t["retune_interval"]))
-            if "retune_every_n" in t: self._retune_every_n_spin.setValue(int(t["retune_every_n"]))
-            if "usaxs_retune_time" in t: self._usaxs_retune_spin.setValue(float(t["usaxs_retune_time"]))
-            if "swaxs_retune_time" in t: self._swaxs_retune_spin.setValue(float(t["swaxs_retune_time"]))
-            if "default_thickness" in t: self._default_thick.setValue(float(t["default_thickness"]))
-        # Restore hook function settings
-        h = state.get("hook")
-        if h:
-            self._hook_enabled.setChecked(bool(h.get("enabled", False)))
-            for i, (chk, dsx_s, dsy_s, suf_e) in enumerate(self._hook_rows):
-                if i < len(h.get("rows", [])):
-                    en, dsx, dsy, suffix = h["rows"][i]
-                    chk.setChecked(bool(en))
-                    dsx_s.setValue(float(dsx))
-                    dsy_s.setValue(float(dsy))
-                    suf_e.setText(str(suffix))
+        state = self._read_state(path)
+        if state is None:
+            return
+        self._apply_state(state)
         self._settings_hdf5_path = path
         self._hdf5_dirty = False
         self._update_settings_label()

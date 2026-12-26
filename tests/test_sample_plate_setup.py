@@ -350,3 +350,88 @@ def test_paste_with_trailing_newline_keeps_next_row(window, monkeypatch):
     names = [window._table.item(r, sps.COL_NAME).text() for r in range(3)]
     assert names == ["A", "B", "Keep"]
     assert (window._current_set.rows[1].sx, window._current_set.rows[1].sy) == (3.0, 4.0)
+
+
+# ---------------------------------------------------------------------------
+# P9: smaller items
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("bad", ["", "  ", "a/b"])
+def test_bad_set_name_raises_before_touching_existing_file(tmp_path, bad):
+    path = str(tmp_path / "keep.h5")
+    good = _set([SampleRow(name="A", sx=1.0, sy=2.0)])
+    sps.save_state_to_hdf5(path, {"Good": good}, current_set=good)
+    with pytest.raises(ValueError):
+        sps.save_state_to_hdf5(path, {bad: good}, current_set=good)
+    assert list(sps.load_state_from_hdf5(path)["saved_sets"]) == ["Good"]
+    assert os.listdir(tmp_path) == ["keep.h5"]            # no temp file left behind
+
+
+def test_default_thickness_applies_to_empty_or_zero_thickness():
+    ss = _set([SampleRow(name="Zero", sx=1.0, sy=1.0, thickness=0.0),
+               SampleRow(name="Given", sx=2.0, sy=2.0, thickness=0.5)])
+    text = sps.generate_command_file([ss], default_thickness=2.5)
+    assert '1.000      1.000      2.500      "Zero"' in text
+    assert '2.000      2.000      0.500      "Given"' in text
+
+
+def test_experiment_name_and_hook_suffix_are_sanitized():
+    ss = SampleSet(name='My "plate" 1', rows=[SampleRow(name="A", sx=1.0, sy=1.0)])
+    text = sps.generate_command_file([ss], hook_offsets=[(1.0, 0.0, ' L"x', True)])
+    assert 'CURRENT_EXPERIMENT_NAME "My__plate__1"' in text
+    assert '"A_L_x"' in text and 'L"x' not in text
+
+
+def test_blank_check_pools_all_exported_sets():
+    samples = _set([SampleRow(name=f"S{i}", sx=1.0, sy=1.0) for i in range(20)])
+    blanks = _set([SampleRow(name="Blank1", sx=1.0, sy=1.0),
+                   SampleRow(name="Blank2", sx=1.0, sy=1.0)])
+    assert sps.check_for_blanks(samples)
+    assert sps.check_for_blanks([samples, blanks]) == ""
+    # a "blank" without position is not exported and does not count
+    assert sps.check_for_blanks([samples, _set([SampleRow(name="Blank")] * 2)])
+
+
+def test_blank_thickness_cell_uses_default_spin(window):
+    window._default_thick.setValue(2.0)
+    window._table.item(0, sps.COL_NAME).setText("S1")
+    window._table.item(0, sps.COL_THICK).setText("")
+    window._table.selectRow(0)
+    window._table.insert_row_below()
+    assert window._table.item(1, sps.COL_THICK).text() == "2.000"
+    text = window._command_text(window._collect_sets_for_export())
+    assert '2.000      "S1"' in text
+
+
+def test_save_set_keeps_timing_and_hook_in_file(window, tmp_path):
+    path = str(tmp_path / "state.h5")
+    window._hdf5_path = path
+    window._usaxs_time_spin.setValue(123)
+    window._on_save_set()
+    state = sps.load_state_from_hdf5(path)
+    assert state["timing"]["usaxs_time"] == 123
+    assert state["hook"] is not None and len(state["hook"]["rows"]) == 4
+
+
+def test_plate_click_without_selection_changes_nothing(window):
+    window._table.clearSelection()
+    before = [(r.sx, r.sy) for r in window._table.get_sample_set()]
+    window._on_plate_clicked(33.0, 44.0)
+    assert [(r.sx, r.sy) for r in window._table.get_sample_set()] == before
+    window._table.selectRow(3)
+    window._on_plate_clicked(33.0, 44.0)
+    r3 = window._table.get_sample_set()[3]
+    assert (r3.sx, r3.sy) == (33.0, 44.0)
+
+
+def test_unreadable_file_shows_dialog_not_traceback(window, tmp_path, monkeypatch):
+    path = str(tmp_path / "junk.h5")
+    with open(path, "w") as f:
+        f.write("not hdf5")
+    shown = []
+    monkeypatch.setattr(QMessageBox, "critical", staticmethod(lambda *a, **k: shown.append(a[1])))
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", staticmethod(lambda *a, **k: (path, "")))
+    name_before = window._current_set.name
+    window._on_open_hdf5()
+    assert shown == ["Load failed"]
+    assert window._current_set.name == name_before and window._hdf5_path is None

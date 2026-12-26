@@ -84,7 +84,7 @@ populate the table.
 | Sample Name | Free text. Sanitised to `[A-Za-z0-9_]+` on entry (`%` becomes `pct`, other unsupported characters become `_`). |
 | X [mm] | Sample stage X position. |
 | Y [mm] | Sample stage Y position. |
-| Thick [mm] | Sample thickness. Defaults to **1.0 mm** if blank or zero. |
+| Thick [mm] | Sample thickness. New rows get the **Default sample thickness** (Option Controls, 1.0 mm unless changed); a blank or zero cell is exported with that default. |
 | USAXS / SAXS / WAXS | Per-row checkboxes, shown when the matching "… all" toggle in the toolbar is off. Ticking "… all" ticks and hides that column; unticking clears and shows it. Each toggle affects only its own column. |
 | MetaData | Free text — written into the command file as a comment. |
 
@@ -98,7 +98,8 @@ without both positions is never driven to by the Beamline Survey either.
 The plate image renders the chosen template's hole positions. The currently
 selected row is highlighted on the plate.
 
-- **Click** a hole → fills the SX/SY of the selected row.
+- **Click** a hole → fills the SX/SY of the selected row. With no row
+  selected the click does nothing (the status line asks you to select one).
 - **Mouse-over** → status bar shows the position in mm.
 
 ### Right-click menu (sample table)
@@ -139,7 +140,7 @@ Right-click a row to access:
 | USAXS scan time | 90 s | Per-sample USAXS exposure time |
 | SAXS scan time | 1 s | Per-sample SAXS exposure time |
 | WAXS scan time | 3 s | Per-sample WAXS exposure time |
-| Default sample thickness | 1.0 mm | Used when a row's thickness is blank / zero |
+| Default sample thickness | 1.0 mm | Thickness of new rows, and written to the command file for rows whose thickness is blank / zero |
 
 These values feed the **Est. time** label in the toolbar.
 
@@ -225,10 +226,16 @@ name…** to set it interactively.
 Header comments document the syntax. Run the file at the beamline with
 `USAXS> CollectData usaxs.mac`.
 
+The set name in `CURRENT_EXPERIMENT_NAME` and the hook suffixes are written
+with the same character rules as sample names (letters, digits, `_`), so a
+quote or space cannot break the file.
+
 ### Blank-ratio warning
 
 If you have more than one sample but fewer than 1 blank per 15 samples
-in any technique, a warning appears in the status bar before export.
+in any technique, a warning appears in the status bar before export. When
+exporting a list of sets, the samples of all listed sets are counted
+together.
 Use **Right-click → Set as Blank** to mark blank rows.
 
 ---
@@ -249,6 +256,14 @@ The tool persists its state to a single HDF5 file. Saved files include:
 | Load a saved file | **File → Open HDF5…** |
 | Save / load just the configuration | **Save Settings…** / **Load Settings…** in the toolbar |
 | Reset everything to defaults | **Reset Tool** (red button in toolbar) |
+
+Every save (Save Set with a file open, Save HDF5, Save Settings) writes the
+complete state, including timing constants and hook rows, and **File → Open
+HDF5** restores them. A set name must not be empty or contain `/`; the
+file is written to a temporary name and renamed, so a failed save leaves the
+previous file intact. Files from older Matilda versions load unchanged
+(there, a 0 position meant an empty cell); files written now still open in
+older versions.
 
 The toolbar `Settings: …` label shows the active settings file path and
 a `*` when there are unsaved changes.

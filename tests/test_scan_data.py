@@ -352,3 +352,26 @@ def test_write_summary_csv(tmp_path, client, registry):
     assert float(first["center"]) == pytest.approx(scans[0].center)
     aborted = dict(zip(header, lines[3].split(","), strict=True))
     assert aborted["verdict"] == "bad" and aborted["verdict_reason"] == "exit_status=abort"
+
+
+def test_csv_exports_load_with_comment_option(tmp_path, client, registry):
+    """S6: both exports load with read_csv(path, comment="#"): one '#' line, then the
+    header, and no '#' in any data cell (comment= would cut the row there)."""
+    import csv
+    scans = [sd.fetch_scan(client, summary(p, n), registry.get(p))
+             for p, n in (("tune_ar", 4330), ("tune_ar", 1558))]
+    for writer, columns in ((sd.write_scans_csv, sd.CSV_COLUMNS),
+                            (sd.write_summary_csv, sd.SUMMARY_COLUMNS)):
+        path = tmp_path / f"{writer.__name__}.csv"
+        writer(scans, path)
+        lines = path.read_text().splitlines()
+        assert lines[0].startswith("#") and all("#" not in line for line in lines[1:])
+        rows = list(csv.reader(line for line in lines if not line.startswith("#")))
+        assert rows[0] == list(columns)
+        assert all(len(row) == len(columns) for row in rows[1:])
+        try:
+            import pandas as pd
+        except ImportError:
+            continue
+        frame = pd.read_csv(path, comment="#")
+        assert list(frame.columns) == list(columns) and len(frame) == len(rows) - 1

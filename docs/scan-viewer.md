@@ -154,24 +154,34 @@ if the limit is hit, the summary line says so, and you should narrow the
 window.
 
 Downloaded runs are kept for the session, so changing the selection or
-refreshing again never downloads a run twice.
+refreshing again never downloads a run twice. A run that gave no usable data,
+and runs you declined to download when asked, are not requested again when
+you change the selection; a manual **Refresh** tries them again. **Cancel**
+stops after the current request and starts nothing else.
 
 ### Auto-refresh
 
 Tick **Auto-refresh every** *N* s to repeat the search periodically. New runs
 are added to the table, checked and downloaded; nothing else is fetched
-again. Auto-refresh works with **Last … h**, not with a date range.
+again. A run that was still running at the previous search is updated once
+it has finished, and checked and downloaded if it succeeded. Auto-refresh
+works with **Last … h**, not with a date range.
 
 ### Export
 
 - **Export CSV…** saves the curves of the current tab as one table, one row
   per point. Columns: uid, plan_name, scan_id, start_time, exit_status,
-  energy_keV, x_field, y_field, x, y. Loads directly into Igor, Excel or
-  pandas.
+  energy_keV, x_field, y_field, x, y.
 - **Export table…** saves one row per curve of the current tab: center,
   FWHM, sigma, peak position and height, the peak test and its reasons,
   aievaluator's centroid, SNR and verdict, and the center stored before the
   run.
+
+Both files start with one comment line (`# Matilda scan viewer …`, with the
+export time); the column names are on the second line. In pandas use
+`pandas.read_csv(path, comment="#")`. Plain `read_csv(path)` takes the
+comment line as the header and gives wrong columns. In Igor or Excel, skip
+the first line.
 - **Save image…** saves the current curve plot as PNG or JPEG (1600 px wide).
 
 ---

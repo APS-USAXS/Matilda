@@ -500,3 +500,13 @@ def test_declined_downloads_are_not_asked_again(app, monkeypatch, flaky):
     wait_idle(app, win)
     assert len(asked) == 1 and aborted not in flaky.requests
     win.close()
+
+
+@pytest.mark.parametrize("content", ["null", "[]", "42", '"text"', '{"query": [], "plots": 3}'])
+def test_damaged_session_file_does_not_stop_start(app, tmp_path, content):
+    """S6: a session file holding null, [] or other non-objects is ignored."""
+    path = tmp_path / "session.json"
+    path.write_text(content)
+    win = make_window(app, session_file=str(path))
+    assert win.isWindow()
+    win.close()

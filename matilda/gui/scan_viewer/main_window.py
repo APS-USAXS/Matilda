@@ -392,6 +392,8 @@ class ScanViewerWindow(QMainWindow):
                 state = json.load(fh)
         except (OSError, ValueError):
             return
+        if not isinstance(state, dict):                   # e.g. null or [] (review S6)
+            return
         try:
             from .._qt import QtCore
             geometry = state.get("geometry")
@@ -406,8 +408,8 @@ class ScanViewerWindow(QMainWindow):
             if not isinstance(plots, dict):              # session files before 0.3
                 plots = {"normalise": state.get("normalise", False)}
             self.plots.restore(plots)
-        except (TypeError, ValueError):
-            pass
+        except (AttributeError, KeyError, TypeError, ValueError):
+            pass                                          # a damaged file never stops start-up
 
     def _close_wait_ms(self) -> int:
         """How long closing waits for a running job, in ms.

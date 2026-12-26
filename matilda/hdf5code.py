@@ -102,7 +102,10 @@ USAXS_METADATA_KEYS = [
 #   1 (2026-11): first stamped version.  Covers the November 2026 FX4 error
 #                fix and the removal of "SMR_Error *= PeakToPeakTransmission";
 #                everything written before carries no stamp (= version 0).
-REDUCTION_VERSION = 1
+#   2 (2026-12): code review fixes — scaler step-scan errors (no 1e6 factor,
+#                measured dark-current error, shifted gains), empty rebin bins
+#                dropped, masked fly-scan points get an interpolated error.
+REDUCTION_VERSION = 2
 REDUCTION_VERSION_ATTR = 'matilda_reduction_version'
 
 # Groups saveNXcanSAS (or the reduction caches) write directly under /entry

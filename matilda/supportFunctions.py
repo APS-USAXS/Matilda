@@ -55,6 +55,38 @@ def empty_calibrated_data():
             "slitLength": None,
             }
 
+# Thickness used when the recorded or requested one is not usable (<= 0, NaN,
+# missing).  Same repair as Igor Indra (IN3_CalcScattering: "if
+# (SampleThickness <= 0) SampleThickness = 1"): a beamline user gets data on a
+# relative scale with a warning instead of a crash.  Recorded in the reduced
+# entry as sasnote "thickness_replaced" / "thickness_note".
+REPLACEMENT_THICKNESS_MM = 1.0
+
+
+def usable_thickness_mm(thickness_mm, source="file"):
+    """Return a thickness the calibration can divide by, and a note if repaired.
+
+    Args:
+        thickness_mm: Sample thickness in mm (from the file or an override).
+        source: Where the value came from ("file" or "override"), for the message.
+
+    Returns:
+        (thickness_mm, note): *note* is None when the value was usable, else a
+        one-line explanation; the thickness is then REPLACEMENT_THICKNESS_MM.
+    """
+    try:
+        value = float(thickness_mm)
+    except (TypeError, ValueError):
+        value = float("nan")
+    if np.isfinite(value) and value > 0:
+        return value, None
+    note = (f"Sample thickness {thickness_mm!r} mm ({source}) is not usable; "
+            f"{REPLACEMENT_THICKNESS_MM:g} mm used instead (Igor convention). "
+            "Absolute intensity scale is wrong by the ratio of true to assumed thickness.")
+    logging.warning(note)
+    return REPLACEMENT_THICKNESS_MM, note
+
+
 def reduction_provenance(technique, Sample, *, thickness_override=None,
                          transmission_override=None, qmin_override=None,
                          minQMinFindRatio=None, use_mu=False, mu=None,
@@ -103,6 +135,9 @@ def reduction_provenance(technique, Sample, *, thickness_override=None,
         "thickness_used": pick("thickness"),
         "thickness_file": pick("thickness_file"),
         "thickness_override": float(thickness_override) if thickness_override is not None else None,
+        # Set when a thickness <= 0 was replaced by 1 mm (usable_thickness_mm).
+        "thickness_replaced": bool(pick("thickness_note")),
+        "thickness_note": pick("thickness_note"),
         # True only when the override is what the calibration used (in mu mode
         # it is just the fallback for a transmission outside (0, 1)).
         "thickness_overridden": bool(
@@ -473,7 +508,9 @@ def findProperBlankScan(scan_path, scan_filename, ListOfBlanks):
 #   3 (2026-11): blank records its counting chain ("chain") so a sample is
 #                never calibrated against a blank from the other chain;
 #                step-scan blanks are versioned too.
-BLANK_CACHE_VERSION = 3
+#   4 (2026-12): scaler step-scan error fix and fly-scan rebin/mask fixes
+#                (see REDUCTION_VERSION 2 in hdf5code).
+BLANK_CACHE_VERSION = 4
 
 
 def loadCachedBlank(hdf_file, location, blankFilename, recalculateAllData=False):
@@ -751,16 +788,21 @@ def calibrateAndSubtractFlyscan(Sample, minQMinFindRatio=1.05, thickness_overrid
                 "still writes the /entry/metadata group.")
     SDD = metadata_dict['detector_distance']
     UPDSize = metadata_dict['UPDsize']
+    # Override or file value, repaired to 1 mm when <= 0 (see usable_thickness_mm).
+    sample_thickness, thickness_note = usable_thickness_mm(
+        thickness_override if thickness_override is not None else Sample["RawData"]["sample"].get('thickness'),
+        "override" if thickness_override is not None else "file")
     if use_mu and mu is not None and mu > 0:
         # Calculate thickness from measured transmission: t = -ln(T) / mu
         if MeasuredTransmission > 0 and MeasuredTransmission < 1:
             thickness_cm = -np.log(MeasuredTransmission) / mu
+            thickness_note = None     # sample thickness not used
         else:
             logging.warning(f"MeasuredTransmission {MeasuredTransmission:.4f} out of range (0,1) for mu calculation. Falling back to sample thickness.")
-            thickness_cm = (thickness_override if thickness_override is not None else Sample["RawData"]["sample"]['thickness']) * 0.1
+            thickness_cm = sample_thickness * 0.1
         thickness = thickness_cm * 10  # store as mm for consistency
     else:
-        thickness = thickness_override if thickness_override is not None else Sample["RawData"]["sample"]['thickness']
+        thickness = sample_thickness
         thickness_cm = thickness * 0.1  # mm to cm
     BLPeakMax = Sample["BlankData"]["Maximum"]
     blankname = Sample["BlankData"]["blankname"]
@@ -809,6 +851,7 @@ def calibrateAndSubtractFlyscan(Sample, minQMinFindRatio=1.05, thickness_overrid
             "PeakToPeakTransmission":float(PeakToPeakTransmission),
             "qmin_used":qmin_used,
             "thickness_file":Sample["RawData"]["sample"].get('thickness'),
+            "thickness_note":thickness_note,
             }
 
 
@@ -1040,13 +1083,19 @@ def _calculatePD_FlyScaler(data_dict):
     AmpGain_array = np.full(num_elements, AmpGain[len(AmpGain)-1])
     AmpGainReq_array = np.full(num_elements, AmpReqGain[len(AmpReqGain)-1])
 
-        # Iterate over the Channel array to get index pairs
-    for i in range(0, len(Channel)-2, 1):
+        # Iterate over the Channel array to get index pairs: AmpGain[i] holds
+        # from Channel[i] up to Channel[i+1].  All len(Channel)-1 pairs, so the
+        # last transition is filled in too (it used to keep the default).
+    n_gain = len(AmpGain_array)
+    for i in range(0, len(Channel)-1, 1):
         start_index = int(Channel[i])
         end_index = int(Channel[i + 1])
-            
+        if start_index >= n_gain:
+            break   # change recorded beyond the (trimmed) data
+        end_index = min(end_index, n_gain)
+
         # Ensure indices are within bounds
-        if start_index < 0 or end_index > len(AmpGain_array) or start_index > end_index:
+        if start_index < 0 or start_index > end_index:
             raise ValueError("Invalid index range in Channel array.")
         
         # Fill the new array with AmpGain and AmpGainReq values between the two indices
@@ -1069,9 +1118,10 @@ def _calculatePD_FlyScaler(data_dict):
         # Set the values in res where two agree
     GainsIndx[mask] = AmpGain_array[mask]
         #set to Nan also points in channel array that are not in mask
-    for i in range(0, len(Channel)-2, 1):
+    for i in range(0, len(Channel)-1, 1):
         s = int(Channel[i])
-        GainsIndx[s] = np.nan
+        if 0 <= s < len(GainsIndx):
+            GainsIndx[s] = np.nan
 
         #next, replace the values in Gains array with values looked up from metadata dictionary
         #for now, lets look only for DDPCA300_gain+"gainNumber"
@@ -1392,6 +1442,19 @@ def smooth_r_data(intensity, qvector, UPD_gainsIndx, r_error, meas_time,
             interp_func = interp1d(x_non_nan, y_non_nan, kind='linear', fill_value='extrapolate')
             # Replace NaNs with interpolated values
             temp_int[nan_mask] = interp_func(qvector[nan_mask])
+        # Points masked upstream (NaN intensity, e.g. amplifier dead time after
+        # a gain change) arrive with a zero error.  Their intensity is
+        # interpolated back in above, so give them an interpolated error too
+        # (log scale, from the unmasked points); otherwise they re-enter as
+        # data with no sample error and pull bin errors down.
+        masked = ~np.isfinite(np.asarray(intensity, dtype=float))
+        good_err = ~masked & np.isfinite(r_error) & (r_error > 0)
+        if masked.any() and np.count_nonzero(good_err) >= 2:
+            err_interp = interp1d(qvector[good_err], np.log(r_error[good_err]),
+                                  kind='linear', bounds_error=False,
+                                  fill_value=(np.log(r_error[good_err][0]),
+                                              np.log(r_error[good_err][-1])))
+            r_error[masked] = np.exp(err_interp(qvector[masked]))
 
 
     smooth_intensity = np.copy(temp_int)
@@ -1742,6 +1805,9 @@ def rebin_log_data(Wx, Wy, NumberOfPoints, MinStep, Wsdev=None, Wxsdev=None, Wxw
     Rebinned_Wsdev = np.zeros(NumberOfPoints) if CalcSdev else None
     Rebinned_Wxsdev = np.zeros(NumberOfPoints) if CalcXSdev else None
     Rebinned_Window = np.zeros(NumberOfPoints) if smooth_window is not None else None
+    # Input points per output bin; bins that receive none are dropped at the
+    # end (as Igor's IN2G_RebinLogData does) instead of leaving a (0, 0) point.
+    BinCounts = np.zeros(NumberOfPoints, dtype=int)
 
     j = 0
     for i in range(NumberOfPoints):
@@ -1769,6 +1835,7 @@ def rebin_log_data(Wx, Wy, NumberOfPoints, MinStep, Wsdev=None, Wxsdev=None, Wxw
             cntPoints += 1
             j += 1
 
+        BinCounts[i] = cntPoints
         if cntPoints > 0:
             Rebinned_WvX[i] /= cntPoints
             Rebinned_WvY[i] /= cntPoints
@@ -1814,6 +1881,16 @@ def rebin_log_data(Wx, Wy, NumberOfPoints, MinStep, Wsdev=None, Wxsdev=None, Wxw
         Wxsdev = Rebinned_Wxsdev
     if CalcWidth:
         Wxwidth = tempNewLogDistBinWidth
+
+    filled = BinCounts > 0
+    if not np.all(filled):
+        logging.debug(f"rebin_log_data: dropped {int(np.sum(~filled))} empty bin(s) "
+                      f"of {NumberOfPoints}.")
+        Wx, Wy = Wx[filled], Wy[filled]
+        W1, W2, W3, W4, W5, Wsdev, Wxsdev = (
+            None if w is None else w[filled] for w in (W1, W2, W3, W4, W5, Wsdev, Wxsdev))
+        if CalcWidth:
+            Wxwidth = Wxwidth[filled]
 
     return Wx, Wy, W1, W2, W3, W4, W5, Wsdev, Wxsdev, Wxwidth
 

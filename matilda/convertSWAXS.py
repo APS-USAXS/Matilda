@@ -29,7 +29,7 @@ import logging
 
 from .fx4support import (CHAIN_FX4, CHAIN_SCALER, detect_counting_chain,
                          warn_ring_overflows)
-from .supportFunctions import read_group_to_dict, filter_nested_dict, reduction_provenance
+from .supportFunctions import read_group_to_dict, filter_nested_dict, reduction_provenance, usable_thickness_mm
 from .supportNikaFunctions import convert_Nika_to_Fit2D
 from .hdf5code import saveNXcanSAS, readMyNXcanSAS
 from .hdf5code import clearAndCheckCachedReduction, AD_METADATA_KEYS
@@ -354,7 +354,10 @@ def calibrateAD2DData(Sample, Blank, thickness_override=None, use_mu=False, mu=N
         Corrfactor = entry:Metadata:I_scaling
     '''
     blankname = Blank["RawData"]["filename"]
-    sampleThickness = thickness_override if thickness_override is not None else Sample["RawData"]["sample"]["thickness"]
+    # Override or file value, repaired to 1 mm when <= 0 (see usable_thickness_mm).
+    sampleThickness, thickness_note = usable_thickness_mm(
+        thickness_override if thickness_override is not None else Sample["RawData"]["sample"].get("thickness"),
+        "override" if thickness_override is not None else "file")
     #sampleMeasurementTime=Sample["RawData"]["control"]["preset"]
     corrFactor=_correction_factor(Sample["RawData"]["metadata"],
                                   Sample["RawData"].get("chain", CHAIN_SCALER),
@@ -448,6 +451,7 @@ def calibrateAD2DData(Sample, Blank, thickness_override=None, use_mu=False, mu=N
     if use_mu and mu is not None and mu > 0:
         if transmission > 0 and transmission < 1:
             thickness_cm = -np.log(transmission) / mu
+            thickness_note = None     # sample thickness not used
         else:
             logging.warning(f"Transmission {transmission:.4f} out of range (0,1) for mu calculation. Falling back to sample thickness.")
             thickness_cm = sampleThickness * 0.1
@@ -473,6 +477,7 @@ def calibrateAD2DData(Sample, Blank, thickness_override=None, use_mu=False, mu=N
             # provenance only (saveNXcanSAS -> sasprocess); not used in the math
             "transmission_measured":transmission_measured,
             "thickness_file":Sample["RawData"]["sample"].get("thickness"),
+            "thickness_note":thickness_note,
             }
     return result
     

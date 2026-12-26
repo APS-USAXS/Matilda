@@ -75,14 +75,21 @@ The main window is divided into three panels with a resizable splitter:
 
 Click the **Select Folder** button at the top of the window. The tree
 shows the folder hierarchy with HDF5 files. Subfolders load lazily when
-expanded.
+expanded; a folder that has not been expanded yet is always shown while
+the filter is empty, however deep its data sit.
+
+**Process All Files**, **Export ASCII from All** and the automatic blank
+search see only the files loaded in the tree, i.e. those in folders that
+have been expanded. Expand the folders you want included first.
 
 ### Sorting and filtering
 
 - **Sort dropdown**: Sort files by Name, Date modified, Scan number, or
   Temperature (extracted from filename patterns like `_25C_` or `_1234.h5`).
 - **Filter text box**: Enter a substring or regex to show only matching
-  filenames. Click the clear button to reset.
+  filenames. Click the clear button to reset. While a filter is set,
+  folders that have not been expanded are hidden (nothing in them is
+  loaded yet, so nothing can match).
 
 ### Selecting files
 
@@ -102,16 +109,22 @@ This is the same logic the Matilda daemon uses.
 
 **Manual:** Right-click a file in the tree to assign it as a blank:
 
-- *Set as Flyscan Blank* / *Set as StepScan Blank* — for USAXS files
+- *Set as Flyscan Blank* — for fly-scan files
+- *Set as StepScan Blank* — for step-scan files
 - *Set as SAXS Blank* — for SAXS files
 - *Set as WAXS Blank* — for WAXS files
 
+A file whose type cannot be detected offers all four.
+
 When a blank is manually assigned, the blank mode dropdown automatically
 switches to "manual". Assigned blanks are highlighted in light blue in
-the tree and listed in the summary at the bottom.
+the tree and listed in the summary at the bottom. **Clear as … Blank**
+removes the assignment and switches the dropdown back to automatic, so
+later files are not reduced without a blank.
 
-USAXS blanks are cross-compatible: a Flyscan blank can be used for
-StepScan data and vice versa.
+Fly-scan and step-scan blanks are not interchangeable: a fly scan is
+reduced only with a fly-scan blank, a step scan only with a step-scan
+blank.
 
 ---
 
@@ -129,6 +142,8 @@ the Matilda daemon's behavior.
   the loaded files (default).
 - **manual**: Uses only the explicitly assigned blank.
 - **Browse**: Opens a file dialog to select a blank from outside the tree.
+  A file detected as a different technique (for example a fly scan chosen
+  for the StepScan tab) is refused.
 
 #### Sample thickness
 
@@ -210,8 +225,10 @@ you want to know the absorption coefficient of the current sample.
   with the calculated Qmin so you can see what the auto value is and
   enable the override to tweak it. When the override is ON, your
   entered value is preserved across processing runs (the spinbox is
-  not overwritten). The override is automatically unchecked on every
-  file selection because Qmin varies a lot between samples.
+  not overwritten). The override stays on, across file selections,
+  until you uncheck it, and applies to every file processed while it is
+  checked. Qmin varies a lot between samples, so uncheck it when you
+  move on to other samples.
 
 ### StepScan (USAXS) parameters
 
@@ -249,7 +266,11 @@ the current parameter settings.
 ### All files
 
 Click **Process All Files** at the bottom of the window to process every
-visible file in the tree.
+visible file loaded in the tree (folders not yet expanded are not
+included).
+
+Processing and ASCII export never run at the same time; starting one
+while the other runs shows a "Busy" message.
 
 ### During processing
 
@@ -257,6 +278,22 @@ visible file in the tree.
 - The status label updates with each file.
 - Click **Cancel** to stop after the current file completes.
 - Warnings and errors appear in the error log at the bottom.
+- At the end the status label gives the number of files reduced and
+  failed, or says the run was cancelled and how many files were
+  attempted.
+- Closing the window during a run cancels it; the window closes once the
+  file being reduced is finished.
+
+### ASCII export
+
+**Export ASCII from All** writes the reduced I(Q) of every visible loaded
+file to `.dat` files under a folder you choose, one subfolder per source
+folder: `<stem>.dat` (desmeared/calibrated) or `<stem>_SMR.dat`
+(slit-smeared, only when no desmeared data exist). A file with several
+reduced entries gives `<stem>_<entry>.dat` per entry. A name already
+written in the same export gets `_2`, `_3`, … rather than being
+overwritten. Files left from an earlier export are replaced; the final
+status says how many.
 
 ### Results
 
@@ -278,7 +315,7 @@ The graph shows a dual-axis log-log plot of the reduction results.
 | Bottom (X) | Q in Å⁻¹ | Log (toggleable) |
 | Top (X) | D-spacing in Å (d = 2π/Q) | Linked to Q axis |
 | Left (Y) | Calibrated intensity in cm⁻¹ or cm²/g | Log (toggleable) |
-| Right (Y) | Raw intensity in arbitrary units | Log |
+| Right (Y) | Raw intensity in arbitrary units | Follows the Y log toggle |
 
 ### Curves
 
@@ -296,6 +333,7 @@ always shown in red.
 
 - USAXS (Flyscan/StepScan): up to 10 decades displayed.
 - SAXS/WAXS: up to 5 decades displayed.
+- With Y log off, both Y axes show the full linear data range.
 - Full data range is shown from top to bottom.
 
 ### Toolbar

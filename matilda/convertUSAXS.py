@@ -347,7 +347,7 @@ def _calculatePDErrorStepScaler(Sample, isBlank=False):
     # is UPD*I0gain/(AmpGain*Monitor) without it, and the error must be in the
     # same units.  Igor divides both by VToF*gain, so the relative error, and
     # with it the /5 below, is unchanged with respect to Igor.  (Dividing only
-    # the error by 1e6 made it ~1e6 too small before 0.4.1.)
+    # the error by 1e6 made it ~1e6 too small up to 0.4.0.)
     SigmaUSAXSPD=np.sqrt(UPD_array*(1+0.0001*UPD_array))		    #this is our USAXS_PD error estimate, Poisson error + 1% of value
     SigmaPDwDC=np.sqrt(SigmaUSAXSPD**2+(MeasTime*UPD_bkgErr)**2)    #This should include now measured error for background
     SigmaPDwDC=SigmaPDwDC/UPD_gains

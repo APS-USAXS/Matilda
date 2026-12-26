@@ -5,6 +5,84 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.4.1] — unreleased (branch fix/code-review-2026-12)
+
+Fixes from the whole-package code review of December 2026
+(`plans/code_review_2026-12.md`; item IDs in brackets).
+`REDUCTION_VERSION` 1 → 2 and `BLANK_CACHE_VERSION` 3 → 4: cached
+reductions are recomputed when next touched.
+
+### Changed — reduced numbers
+
+- **Scaler step scans: uncertainties were ~10⁶ too small** [R1]. The error
+  was divided by the V-to-F factor, the intensity was not. Also uses the
+  measured dark-current error (`..._background_error`, counts/s, time
+  applied once) and the same one-point-shifted gain as the intensity.
+  Errors now match Igor's relative error (the `/5` is unchanged). Because
+  Abel auto-smoothing picks its width from these errors, desmeared I(Q) of
+  scaler step scans changes slightly — **validate against Igor** before
+  release.
+- Fly-scan rebinning drops empty bins instead of writing a (Q=0, I=0) point
+  [R2]; masked fly-scan points get an interpolated error instead of 0 [R3];
+  the last gain transition of a scaler fly scan is filled in [R6]
+  (intensities unchanged on all fixtures).
+- **Thickness ≤ 0** (file or override) is replaced by 1 mm, as Igor does,
+  with a warning and sasnote `thickness_replaced` / `thickness_note`,
+  instead of crashing [R4].
+
+### Fixed — daemon
+
+- Every scan in the newest `scans_to_check` (new config key, default 50) is
+  reduced, not only the plotted ones [D1]; a failed reduction is retried
+  (at most 3 times) [D2]; tune plots are retried after a failure.
+- pynika runs only on the newest calibrant frame and not on frames present
+  at start-up [D3].
+- A save that fails part way leaves no stamped partial entry (no false
+  cache hit) [D4]; `/entry@default` never names a missing group [D12].
+- pyirena analysis / merge failures are recorded as failures [D5]; a timed-out
+  tool is killed with its `conda run` child [D6]; a plot failure no longer
+  leaks figures or skips analysis and merging [D7].
+- A config problem no longer silences `matilda.log` [D8]; floats accepted for
+  `tiled_timeout_s`; out-of-range values rejected.
+- USAXS+SAXS merge finds partners named like `Water_0045` [D9].
+- SIGTERM (systemctl stop/restart) finishes the current file, then exits [D10].
+- matplotlib Agg backend on the daemon [D11]; `_SMR` entries by suffix,
+  pyFAI import fallback, `[all]` extra includes `mcp` [D12].
+
+### Fixed — reduce, MCP, instrument checks
+
+- Copy mode never reuses or overwrites a copy of a different original with
+  the same name (`NAME_CLASH`); new sasnote `blank_source_file` [M1].
+- Parameter ranges and cross-checks (`npts` 200–8000 and required for fly
+  scans, `transmission_override` in (0, 1], `use_mu` needs `mu`, `per_gram`
+  needs `density`) [M2].
+- `compare_curves` reports curve b's non-positive points [M3].
+- Fly scans recognised by content; detection cache follows file changes [M4].
+- Real start time for scaler-era WAXS frames [M5]; automatic blank checked
+  [M6]; EPICS INVALID alarms and NaN readings are unreadable [M7]; smaller
+  MCP error-mapping and robustness items [M8].
+- SAXS/WAXS: the oversubtraction lift is recorded as sasnote
+  `oversubtraction_offset`.
+
+### Fixed — GUIs
+
+- Reduction GUI [G1–G6]: never stuck in "busy"; deep folders visible; correct
+  final status; Export PNG; linear axes; blank menu per technique; busy guard;
+  safe close; ASCII export names per entry. "Override Qmin" now stays ticked.
+- Sample-plate editor [P1–P9]: jog relative to the motor readback; no move
+  when the instrument state cannot be read; rows without positions are never
+  exported or driven; slit presets restore the guard slits (as Igor);
+  loading, "… all" toggles, survey positions and paste fixed; default
+  thickness works; saves keep timing and hooks. Sample-plate HDF5 version
+  3.1 adds `sx_defined` / `sy_defined` (older files still load; older
+  Matilda reads new files). **EPICS paths tested with a fake pyepics only.**
+- Scan viewer [S1–S6]: safe close during a request; runs that were running
+  are updated; Cancel honoured; no repeated requests for runs without data;
+  `list_columns` pages within 250; duplicate runs dropped; NaN points do not
+  make a tune "bad".
+
+---
+
 ## [0.4.0] — 2026-12-18
 
 ### Added — agent skills shipped with the package (2026-12-18)

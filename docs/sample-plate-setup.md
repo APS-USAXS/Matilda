@@ -85,7 +85,7 @@ populate the table.
 | X [mm] | Sample stage X position. |
 | Y [mm] | Sample stage Y position. |
 | Thick [mm] | Sample thickness. Defaults to **1.0 mm** if blank or zero. |
-| USAXS / SAXS / WAXS | Per-row checkboxes (overridden by the global "all" toggles in the toolbar). |
+| USAXS / SAXS / WAXS | Per-row checkboxes, shown when the matching "… all" toggle in the toolbar is off. Ticking "… all" ticks and hides that column; unticking clears and shows it. Each toggle affects only its own column. |
 | MetaData | Free text — written into the command file as a comment. |
 
 Rows with an empty `Sample Name`, `X` or `Y` are **skipped** during export

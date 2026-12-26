@@ -1258,7 +1258,11 @@ class SampleTable(QTableWidget):
         if not text:
             return
         r = self._current_row()
-        for line in text.split("\n"):
+        # splitlines(): no phantom empty last line from Excel / LibreOffice
+        # (it used to blank the next row's name), and \r\n is handled.
+        for line in text.splitlines():
+            if not line.strip():
+                continue
             parts = line.split("\t")
             if r >= self.rowCount():
                 self._append_row(SampleRow())
@@ -2024,8 +2028,10 @@ class SamplePlateSetupWindow(QMainWindow):
         self._saxs_all.setChecked(True)
         self._waxs_all = QCheckBox("WAXS all")
         self._waxs_all.setChecked(True)
-        for cb in (self._usaxs_all, self._saxs_all, self._waxs_all):
-            cb.stateChanged.connect(self._on_global_check)
+        for cb, col in ((self._usaxs_all, COL_USAXS), (self._saxs_all, COL_SAXS),
+                        (self._waxs_all, COL_WAXS)):
+            # Each box acts on its own column only.
+            cb.toggled.connect(lambda checked, c=col: self._on_global_check(c, checked))
             toolbar.addWidget(cb)
 
         toolbar.addStretch()
@@ -2347,16 +2353,40 @@ class SamplePlateSetupWindow(QMainWindow):
         self._current_set.name = text
         self._unsaved = True
 
-    def _on_global_check(self):
-        self._current_set.usaxs_all = self._usaxs_all.isChecked()
-        self._current_set.saxs_all = self._saxs_all.isChecked()
-        self._current_set.waxs_all = self._waxs_all.isChecked()
-        self._table.set_column_checked(COL_USAXS, self._usaxs_all.isChecked())
-        self._table.set_column_checked(COL_SAXS, self._saxs_all.isChecked())
-        self._table.set_column_checked(COL_WAXS, self._waxs_all.isChecked())
-        self._table.setColumnHidden(COL_USAXS, self._usaxs_all.isChecked())
-        self._table.setColumnHidden(COL_SAXS, self._saxs_all.isChecked())
-        self._table.setColumnHidden(COL_WAXS, self._waxs_all.isChecked())
+    def _on_global_check(self, col: int, checked: bool):
+        """A "... all" box was toggled by the user: set that column only (as Igor)."""
+        self._sync_flags_to_set(self._current_set)
+        self._table.set_column_checked(col, checked)
+        self._table.setColumnHidden(col, checked)
+        self._update_runtime()
+
+    def _sync_flags_to_set(self, ss: SampleSet):
+        """Copy the three "... all" checkbox states into *ss*."""
+        ss.usaxs_all = self._usaxs_all.isChecked()
+        ss.saxs_all = self._saxs_all.isChecked()
+        ss.waxs_all = self._waxs_all.isChecked()
+
+    def _set_global_checks(self, usaxs: bool, saxs: bool, waxs: bool):
+        """Show loaded "... all" flags without touching the per-row boxes.
+
+        Signals are blocked: a toggle handler would rewrite the column and
+        copy the stale table into the set being loaded (review P5).
+        """
+        for cb, val, col in ((self._usaxs_all, usaxs, COL_USAXS),
+                             (self._saxs_all, saxs, COL_SAXS),
+                             (self._waxs_all, waxs, COL_WAXS)):
+            cb.blockSignals(True)
+            cb.setChecked(bool(val))
+            cb.blockSignals(False)
+            self._table.setColumnHidden(col, bool(val))
+
+    def _show_set(self, ss: SampleSet):
+        """Make *ss* the current set and display it (name, flags, table, plate)."""
+        self._current_set = ss
+        self._set_name_edit.setText(ss.name)
+        self._set_global_checks(ss.usaxs_all, ss.saxs_all, ss.waxs_all)
+        self._table.load_from_sample_set(ss)
+        self._canvas.update_markers(ss.rows)
         self._update_runtime()
 
     def _on_table_changed(self):
@@ -2407,6 +2437,14 @@ class SamplePlateSetupWindow(QMainWindow):
             rows = [SampleRow() for _ in range(n)]
 
         self._current_set = SampleSet(name=self._set_name_edit.text(), rows=rows)
+        self._sync_flags_to_set(self._current_set)
+        # A column whose "... all" box is unticked starts empty, as after
+        # unticking it; the user then ticks the rows wanted.
+        ss = self._current_set
+        for r in ss.rows:
+            r.usaxs = r.usaxs and ss.usaxs_all
+            r.saxs = r.saxs and ss.saxs_all
+            r.waxs = r.waxs and ss.waxs_all
         self._table.load_from_sample_set(self._current_set)
         self._canvas.set_plate(plate_name)
         self._canvas.update_markers(self._current_set.rows)
@@ -2434,9 +2472,7 @@ class SamplePlateSetupWindow(QMainWindow):
             return
         self._current_set.name = name
         self._current_set.rows = self._table.get_sample_set()
-        self._current_set.usaxs_all = self._usaxs_all.isChecked()
-        self._current_set.saxs_all = self._saxs_all.isChecked()
-        self._current_set.waxs_all = self._waxs_all.isChecked()
+        self._sync_flags_to_set(self._current_set)
         self._saved_sets[name] = self._current_set.copy()
         self._multi_export.set_saved_sets(list(self._saved_sets.keys()))
         if self._hdf5_path:
@@ -2467,11 +2503,7 @@ class SamplePlateSetupWindow(QMainWindow):
                 )
                 if reply != QMessageBox.StandardButton.Yes:
                     return
-            self._current_set = self._saved_sets[name].copy()
-            self._set_name_edit.setText(self._current_set.name)
-            self._table.load_from_sample_set(self._current_set)
-            self._canvas.update_markers(self._current_set.rows)
-            self._update_runtime()
+            self._show_set(self._saved_sets[name].copy())
             self._status_lbl.setText(f"Loaded set '{name}'")
             self._unsaved = False
 
@@ -2485,6 +2517,7 @@ class SamplePlateSetupWindow(QMainWindow):
             return [self._saved_sets[n] for n in names if n in self._saved_sets]
         else:
             self._current_set.rows = self._table.get_sample_set()
+            self._sync_flags_to_set(self._current_set)
             return [self._current_set]
 
     def _validate_and_sanitize_for_export(self, sets: list[SampleSet]) -> bool:
@@ -2675,6 +2708,7 @@ class SamplePlateSetupWindow(QMainWindow):
             if reply != QMessageBox.StandardButton.Yes:
                 return
         self._current_set = SampleSet()
+        self._sync_flags_to_set(self._current_set)
         self._table.load_from_sample_set(self._current_set)
         self._canvas.update_markers([])
         self._update_runtime()
@@ -2704,20 +2738,10 @@ class SamplePlateSetupWindow(QMainWindow):
         if cur is None and self._saved_sets:
             cur = next(iter(self._saved_sets.values())).copy()
         if cur is not None:
-            self._current_set = cur
-            self._set_name_edit.setText(self._current_set.name)
-            self._usaxs_all.setChecked(self._current_set.usaxs_all)
-            self._saxs_all.setChecked(self._current_set.saxs_all)
-            self._waxs_all.setChecked(self._current_set.waxs_all)
-            self._table.load_from_sample_set(self._current_set)
-            self._canvas.update_markers(self._current_set.rows)
-            self._update_runtime()
+            self._show_set(cur)
         self._status_lbl.setText(
             f"Loaded {len(self._saved_sets)} set(s) from {os.path.basename(path)}")
         self._unsaved = False
-        self._table.setColumnHidden(COL_USAXS, self._usaxs_all.isChecked())
-        self._table.setColumnHidden(COL_SAXS, self._saxs_all.isChecked())
-        self._table.setColumnHidden(COL_WAXS, self._waxs_all.isChecked())
 
     def _on_save_hdf5(self):
         if self._hdf5_path is None:
@@ -2725,9 +2749,7 @@ class SamplePlateSetupWindow(QMainWindow):
             return
         name = self._set_name_edit.text().strip() or "MySamples"
         self._current_set.rows = self._table.get_sample_set()
-        self._current_set.usaxs_all = self._usaxs_all.isChecked()
-        self._current_set.saxs_all = self._saxs_all.isChecked()
-        self._current_set.waxs_all = self._waxs_all.isChecked()
+        self._sync_flags_to_set(self._current_set)
         self._saved_sets[name] = self._current_set.copy()
         save_state_to_hdf5(
             self._hdf5_path,
@@ -2774,12 +2796,9 @@ class SamplePlateSetupWindow(QMainWindow):
             QMessageBox.critical(self, "Import error", str(e))
             return
         if rows:
-            self._current_set = SampleSet(
-                name=os.path.splitext(os.path.basename(path))[0], rows=rows)
-            self._set_name_edit.setText(self._current_set.name)
-            self._table.load_from_sample_set(self._current_set)
-            self._canvas.update_markers(self._current_set.rows)
-            self._update_runtime()
+            new_set = SampleSet(name=os.path.splitext(os.path.basename(path))[0], rows=rows)
+            self._sync_flags_to_set(new_set)
+            self._show_set(new_set)
             self._status_lbl.setText(f"Imported {len(rows)} rows from {os.path.basename(path)}")
 
     def _on_about(self):
@@ -2830,9 +2849,7 @@ class SamplePlateSetupWindow(QMainWindow):
         self._canvas.update_markers([])
         self._multi_export.set_saved_sets([])
         self._set_name_edit.setText("MySamples")
-        self._usaxs_all.setChecked(True)
-        self._saxs_all.setChecked(True)
-        self._waxs_all.setChecked(True)
+        self._set_global_checks(True, True, True)
         self._order_combo.setCurrentIndex(0)
         self._cmd_fname.setText(DEFAULT_CMD_FILENAME)
         self._export_current.setChecked(True)
@@ -2851,9 +2868,7 @@ class SamplePlateSetupWindow(QMainWindow):
         if not path:
             return
         self._current_set.rows = self._table.get_sample_set()
-        self._current_set.usaxs_all = self._usaxs_all.isChecked()
-        self._current_set.saxs_all = self._saxs_all.isChecked()
-        self._current_set.waxs_all = self._waxs_all.isChecked()
+        self._sync_flags_to_set(self._current_set)
         self._saved_sets[self._current_set.name] = self._current_set.copy()
         timing = {
             "usaxs_time": self._usaxs_time_spin.value(),
@@ -2915,14 +2930,7 @@ class SamplePlateSetupWindow(QMainWindow):
         if cur is None and self._saved_sets:
             cur = next(iter(self._saved_sets.values())).copy()
         if cur is not None:
-            self._current_set = cur
-            self._set_name_edit.setText(self._current_set.name)
-            self._usaxs_all.setChecked(self._current_set.usaxs_all)
-            self._saxs_all.setChecked(self._current_set.saxs_all)
-            self._waxs_all.setChecked(self._current_set.waxs_all)
-            self._table.load_from_sample_set(self._current_set)
-            self._canvas.update_markers(self._current_set.rows)
-            self._update_runtime()
+            self._show_set(cur)
         # Restore timing constants
         t = state.get("timing")
         if t:
@@ -2957,6 +2965,7 @@ class SamplePlateSetupWindow(QMainWindow):
 
     def _update_runtime(self):
         self._current_set.rows = self._table.get_sample_set()
+        self._sync_flags_to_set(self._current_set)
         if self._survey_dlg is not None:          # keep the survey's row labels current
             self._survey_dlg.refresh_rows()
         n_u, n_s, n_w, t_min = estimate_run_time(

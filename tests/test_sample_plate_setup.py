@@ -20,6 +20,7 @@ pytest.importorskip("pyqtgraph")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from matilda.gui import sample_plate_setup as sps  # noqa: E402
+from matilda.gui._qt import QApplication, QFileDialog, QMessageBox  # noqa: E402
 from matilda.gui.sample_plate_setup import SampleRow, SampleSet  # noqa: E402
 
 
@@ -105,7 +106,6 @@ def test_legacy_file_reads_zero_as_empty(tmp_path):
 # Beamline Survey (P1, P2, P4, P7) against a fake pyepics; no EPICS traffic
 # ---------------------------------------------------------------------------
 
-from matilda.gui._qt import QApplication, QMessageBox  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -288,3 +288,65 @@ def test_survey_position_goes_into_table_and_survives_edits(window, fake_epics, 
     row = window._current_set.rows[1]
     assert (row.name, row.sx, row.sy) == ("Sample2", 55.5, 66.25)
     assert dlg._sample_lbl.text() == "Sample2"
+
+
+# ---------------------------------------------------------------------------
+# Main window: loading (P5), "... all" flags (P6), paste (P8)
+# ---------------------------------------------------------------------------
+
+
+
+def _row_checks(win, col):
+    return [win._table.cellWidget(r, col).isChecked() for r in range(win._table.rowCount())]
+
+
+@pytest.mark.parametrize("slot", ["_on_open_hdf5", "_on_load_settings"])
+def test_loading_a_file_keeps_its_current_set(window, tmp_path, monkeypatch, slot):
+    path = str(tmp_path / "one.h5")
+    one = SampleSet(name="Loaded", rows=[SampleRow(name="Only", sx=3.0, sy=4.0, usaxs=False)],
+                    usaxs_all=False)
+    sps.save_state_to_hdf5(path, {"Loaded": one}, current_set=one)
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", staticmethod(lambda *a, **k: (path, "")))
+    getattr(window, slot)()
+    cur = window._current_set
+    assert cur.name == "Loaded"
+    assert [(r.name, r.sx, r.sy, r.usaxs) for r in cur.rows] == [("Only", 3.0, 4.0, False)]
+    assert cur.usaxs_all is False and not window._usaxs_all.isChecked()
+    assert window._table.rowCount() == 1
+    assert not window._table.isColumnHidden(sps.COL_USAXS)
+
+
+def test_all_toggle_touches_only_its_own_column(window):
+    window._usaxs_all.setChecked(False)          # all USAXS row boxes cleared, column shown
+    assert not any(_row_checks(window, sps.COL_USAXS))
+    for r in (0, 1):
+        window._table.cellWidget(r, sps.COL_USAXS).setChecked(True)
+    window._saxs_all.setChecked(False)
+    usaxs = _row_checks(window, sps.COL_USAXS)
+    assert usaxs[:2] == [True, True] and not any(usaxs[2:])
+    assert not any(_row_checks(window, sps.COL_SAXS))
+    assert all(_row_checks(window, sps.COL_WAXS))
+
+
+def test_new_set_takes_flags_from_checkboxes(window):
+    window._saxs_all.setChecked(False)
+    window._load_template("9x9 Acrylic/magnetic plate")      # "Create New Set"
+    assert window._current_set.saxs_all is False
+    for r, name in enumerate(("S1", "S2", "S3")):
+        window._table.item(r, sps.COL_NAME).setText(name)
+    window._table.cellWidget(1, sps.COL_SAXS).setChecked(True)
+    sets = window._collect_sets_for_export()
+    text = sps.generate_command_file(sets, export_order="USAXS-SAXS-WAXS")
+    saxs = [ln for ln in text.splitlines() if "saxsExp" in ln and '"' in ln and "#" not in ln]
+    assert len(saxs) == 1 and '"S2"' in saxs[0]
+    assert sum('USAXSscan' in ln and "#" not in ln for ln in text.splitlines()) == 3
+
+
+def test_paste_with_trailing_newline_keeps_next_row(window, monkeypatch):
+    window._table.item(2, sps.COL_NAME).setText("Keep")
+    QApplication.clipboard().setText("A\t1\t2\r\nB\t3\t4\r\n")
+    window._table.selectRow(0)
+    window._table.paste_selection()
+    names = [window._table.item(r, sps.COL_NAME).text() for r in range(3)]
+    assert names == ["A", "B", "Keep"]
+    assert (window._current_set.rows[1].sx, window._current_set.rows[1].sy) == (3.0, 4.0)

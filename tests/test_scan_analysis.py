@@ -259,3 +259,39 @@ def test_summarize_never_raises():
     flat = sa.summarize(np.arange(5.0), np.ones(5))
     assert flat.success is False and flat.sigma is None
     assert flat.snr is None or math.isinf(flat.snr) or flat.snr >= 0
+
+
+def test_summarize_ignores_non_finite_points_for_the_verdict():
+    """S6: one NaN or inf point must not turn a good peak into a "bad" verdict."""
+    x, y = gaussian(n=61, background=0.05)
+    rng = np.random.default_rng(1)
+    y = y + 0.002 * rng.standard_normal(y.size)
+    assert sa.summarize(x, y, "success").verdict == "good"
+    for i, bad in ((20, np.nan), (40, np.inf), (5, -np.inf)):
+        for xb, yb in ((x, y.copy()), (x.copy(), y)):
+            target = yb if xb is x else xb
+            target[i] = bad
+            s = sa.summarize(xb, yb, "success")
+            keep = np.arange(x.size) != i
+            ref = sa.summarize(x[keep], y[keep], "success")
+            assert (s.verdict, s.verdict_reason) == (ref.verdict, ref.verdict_reason) \
+                == ("good", "")
+            assert s.snr == pytest.approx(ref.snr)
+            assert s.centroid_com == pytest.approx(ref.centroid_com)
+            assert s.center == pytest.approx(ref.center)
+
+
+@pytest.mark.parametrize("stored", [np.nan, None, float("nan"), "n/a"])
+def test_stored_success_missing_or_nan_is_unknown(stored):
+    """S6: a stored success that is NaN or missing is unknown, never True."""
+    x, y = gaussian(n=31)
+    s = sa.summarize(x, y, "success", stored={"centroid": 0.25, "success": stored})
+    assert s.success is None and s.reasons == ()
+
+
+@pytest.mark.parametrize("stored, expected", [(1.0, True), (0.0, False), (True, True),
+                                              (False, False), (np.bool_(True), True),
+                                              ("False", False)])
+def test_stored_success_values(stored, expected):
+    x, y = gaussian(n=31)
+    assert sa.summarize(x, y, "success", stored={"success": stored}).success is expected

@@ -55,8 +55,13 @@ SELECT_METADATA = (
     "exit_status:stop.exit_status,stream_names:summary.stream_names}"
 )
 
-# Largest page Tiled serves for a search in one request.
+# Largest page this client asks for in one request: run searches and column
+# listings alike.  The beamline server answered 300 when the fixtures were
+# recorded; staying below that keeps every request within what it is known to
+# accept (code review 2026-12, S5).
 MAX_PAGE = 250
+# Safety stop for list_columns pagination (MAX_PAGE * this many columns).
+_MAX_COLUMN_PAGES = 40
 
 
 # ---------------------------------------------------------------------------
@@ -392,15 +397,26 @@ class TiledClient:
                     since: float | None = None, until: float | None = None,
                     max_runs: int = 1000, page_size: int = MAX_PAGE,
                     sort: str = "-time") -> Iterator[RunSummary]:
-        """Yield up to ``max_runs`` matching runs, fetching pages as needed."""
+        """Yield up to ``max_runs`` matching runs, fetching pages as needed.
+
+        Each run is yielded once.  A run that starts between two page
+        requests shifts the newest-first listing by one, so the next page
+        repeats the last run of the previous one; such repeats are dropped
+        (code review 2026-12, S6).  ``max_runs`` counts server entries, so
+        slightly fewer runs may be yielded then.
+        """
         plan_names = None if plan_names is None else list(plan_names)
         page_size = max(1, min(page_size, MAX_PAGE))
         offset = 0
+        seen: set[str] = set()
         while offset < max_runs:
             limit = min(page_size, max_runs - offset)
             page = self.search(plan_names, since, until, limit, offset, sort)
             runs = page.runs[:limit]           # never trust the server to cap the page
-            yield from runs
+            for run in runs:
+                if run.uid not in seen:
+                    seen.add(run.uid)
+                    yield run
             offset += len(runs)
             if len(runs) < limit or offset >= page.total:
                 return
@@ -445,14 +461,29 @@ class TiledClient:
     def list_columns(self, uid: str, stream: str) -> list[str]:
         """Names of all columns of one stream (one extra request, ~33 kB for 85).
 
-        Used to recover when a configured field does not exist.
+        Used to recover when a configured field does not exist.  Pages of
+        ``MAX_PAGE`` columns, like searches, so the request stays within the
+        page size the server is known to accept; a stream with more columns
+        takes further requests.
         """
-        data = self._get_json(f"search/{self.catalog}/{uid}/{stream}/data",
-                              {"fields": "", "omit_links": "true", "page[limit]": 500})
-        try:
-            return [entry["id"] for entry in data["data"]]
-        except (KeyError, TypeError) as exc:
-            raise TiledBadResponse(f"Unexpected column listing for {uid}/{stream}") from exc
+        columns: list[str] = []
+        offset = 0
+        for _ in range(_MAX_COLUMN_PAGES):
+            data = self._get_json(f"search/{self.catalog}/{uid}/{stream}/data",
+                                  {"fields": "", "omit_links": "true",
+                                   "page[offset]": offset, "page[limit]": MAX_PAGE})
+            try:
+                page = [entry["id"] for entry in data["data"]]
+                total = (data.get("meta") or {}).get("count")
+                total = None if total is None else int(total)
+            except (AttributeError, KeyError, TypeError, ValueError) as exc:
+                raise TiledBadResponse(
+                    f"Unexpected column listing for {uid}/{stream}") from exc
+            columns.extend(page)
+            offset += len(page)
+            if len(page) < MAX_PAGE or (total is not None and offset >= total):
+                break
+        return columns
 
 
 def _detail(response: requests.Response) -> str | None:

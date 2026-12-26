@@ -354,6 +354,36 @@ def _finite_or_none(value) -> float | None:
     return value if math.isfinite(value) else None
 
 
+def _finite_pairs(x, y):
+    """x, y as float arrays without the pairs where either is not finite.
+
+    Arrays of different shape are returned unfiltered (the callers reject them).
+    """
+    x = np.asarray(x, dtype=float)
+    y = np.asarray(y, dtype=float)
+    if x.shape != y.shape:
+        return x, y
+    keep = np.isfinite(x) & np.isfinite(y)
+    return x[keep], y[keep]
+
+
+def _stored_success(value) -> bool | None:
+    """lineup2's stored success flag; None (unknown) when missing, NaN or unreadable.
+
+    The flag arrives through the ``signal_stats`` stream as a number (1.0 /
+    0.0) or a bool; ``bool(nan)`` would read a missing value as success.
+    """
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return {"true": True, "1": True, "false": False, "0": False}.get(value.strip().lower())
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return None if not math.isfinite(number) else number != 0
+
+
 def summarize(x, y, exit_status: str | None = None,
               thresholds: VerdictThresholds | None = None,
               stored: Mapping | None = None) -> ScanSummary:
@@ -365,7 +395,13 @@ def summarize(x, y, exit_status: str | None = None,
         thresholds: Verdict thresholds; default aievaluator's.
         stored: Statistics the run stored itself (keys as in apstools:
             centroid, fwhm, sigma, x_at_max_y, max_y, min_y, success); when
-            given they take precedence over the values computed here.
+            given they take precedence over the values computed here.  A
+            stored ``success`` that is missing (None) or NaN means unknown:
+            ``success`` becomes None, never True.
+
+    Non-finite (x, y) pairs are dropped before the aievaluator metrics too,
+    as :func:`signal_stats` drops them (a deviation from aievaluator, which
+    would call a scan with one NaN point "bad"; code review 2026-12, S6).
     """
     thresholds = thresholds or VerdictThresholds()
     values: dict = {}
@@ -390,9 +426,9 @@ def summarize(x, y, exit_status: str | None = None,
             if key in named:
                 values[key] = named[key]
         if "success" in named:
-            success = bool(named["success"])
-            reasons = () if success else reasons
-    metrics = peak_metrics(x, y)
+            success = _stored_success(named["success"])
+            reasons = reasons if success is False else ()
+    metrics = peak_metrics(*_finite_pairs(x, y))
     verdict, why = verdict_for(exit_status, metrics, thresholds.snr_min,
                                thresholds.fwhm_max_fraction, thresholds.edge_fraction)
     return ScanSummary(

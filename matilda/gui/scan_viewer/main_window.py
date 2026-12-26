@@ -17,6 +17,7 @@ so changing the selection or refreshing never downloads a run twice.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import time
 import webbrowser
@@ -44,11 +45,16 @@ from .query_panel import QueryPanel
 from .run_table import RunTable
 from .worker import ScanJob, ServerCheckJob
 
+logger = logging.getLogger(__name__)
+
 WINDOW_TITLE = "Matilda — Scan Viewer"
 SESSION_FILE = os.path.expanduser("~/.matilda_scans_session.json")
 HELP_URL = "https://github.com/APS-USAXS/Matilda/blob/main/docs/scan-viewer.md"
 # Ask before downloading more than this many runs in one go.
 CONFIRM_DOWNLOADS = 200
+# Extra time, beyond one request's timeout and throttle, that closing the window
+# waits for a running job to return (code review 2026-12, S1).
+CLOSE_MARGIN_S = 2.0
 
 
 class ScanViewerWindow(QMainWindow):
@@ -75,6 +81,10 @@ class ScanViewerWindow(QMainWindow):
         self._job: ScanJob | None = None
         self._job_mode = ""
         self._pending_fetch = False
+        # uids requested without usable data, or declined in "Many downloads";
+        # not requested again until a manual Refresh (review S4).
+        self._attempted: set[str] = set()
+        self._closing = False
         self._server_job: ServerCheckJob | None = None
 
         self.setWindowTitle(WINDOW_TITLE)
@@ -158,6 +168,9 @@ class ScanViewerWindow(QMainWindow):
         self.table.model.set_scan(scan)
         self._replot_timer.start()
 
+    def _on_no_data(self, uid: str) -> None:
+        self._attempted.add(uid)
+
     def _replot(self) -> None:
         scans = [s for s in (self.scan(u) for u in self.table.model.checked_uids()) if s]
         self.plots.show_scans(scans)
@@ -168,9 +181,12 @@ class ScanViewerWindow(QMainWindow):
         return self._job is not None
 
     def _start_job(self, job: ScanJob, mode: str) -> None:
+        if self._closing:
+            return
         self._job, self._job_mode = job, mode
         job.runs_found.connect(self._on_runs_found)
         job.scan_ready.connect(self._on_scan)
+        job.no_data.connect(self._on_no_data)
         job.progress.connect(self._on_progress)
         job.failed.connect(self._on_failed)
         job.finished.connect(self._on_job_finished)     # QThread.finished: run() returned
@@ -187,13 +203,17 @@ class ScanViewerWindow(QMainWindow):
             if not auto:
                 QMessageBox.information(self, "No plans", "Check at least one plan.")
             return
+        if not auto:
+            self._attempted.clear()
         since, until = self.query.time_window()
         query = {"plan_names": plans, "since": since, "until": until,
                  "max_runs": self._cfg["scan_viewer_max_runs"]}
         if auto:
-            known = {r.uid for r in self.table.model.runs()}
+            # New runs, and listed runs that were still running at the last search
+            # and have since succeeded (review S2).  Finished runs never change.
+            settled = {r.uid for r in self.table.model.runs() if r.finished}
             def select(runs):
-                return [r.uid for r in runs if r.succeeded and r.uid not in known]
+                return [r.uid for r in runs if r.succeeded and r.uid not in settled]
         else:
             max_curves = self.query.max_curves()
             def select(runs):
@@ -205,12 +225,17 @@ class ScanViewerWindow(QMainWindow):
         self._start_job(job, "auto" if auto else "refresh")
 
     def _fetch_missing(self) -> None:
-        """Download checked runs that have no data yet."""
+        """Download checked runs that have no data yet.
+
+        Runs already requested without usable data, and runs declined in the
+        "Many downloads" question, are skipped until a manual Refresh.
+        """
         if self._busy():
             self._pending_fetch = True
             return
+        checked = set(self.table.model.checked_uids())
         missing = [r for r in self.table.model.runs()
-                   if r.uid in set(self.table.model.checked_uids()) and not self._have(r.uid)]
+                   if r.uid in checked and not self._have(r.uid) and r.uid not in self._attempted]
         if not missing:
             return
         if len(missing) > CONFIRM_DOWNLOADS:
@@ -219,6 +244,9 @@ class ScanViewerWindow(QMainWindow):
                 f"Download {len(missing)} runs? This takes a while and loads the beamline "
                 "server. Consider 'Default' or 'Every n' instead.")
             if answer != QMessageBox.StandardButton.Yes:
+                self._attempted.update(r.uid for r in missing)
+                self.statusBar().showMessage(
+                    f"{len(missing)} runs not downloaded; Refresh to ask again.", 10000)
                 return
         job = ScanJob(self._client_factory, self._registry, runs=missing,
                       thresholds=self._thresholds, parent=self)
@@ -227,9 +255,17 @@ class ScanViewerWindow(QMainWindow):
 
     def _on_runs_found(self, runs: list, capped: bool) -> None:
         if self._job_mode == "auto":
-            new = self.table.model.merge_runs(runs, check_new=True)
+            # A live scan of a run that has now finished is stale: drop it, so
+            # the final data are downloaded (by this job or when checked).
+            running = {r.uid for r in self.table.model.runs() if not r.finished}
+            for run in runs:
+                if run.finished and run.uid in running:
+                    self._live.pop(run.uid, None)
+                    self._attempted.discard(run.uid)      # may have data now
+            changed = self.table.model.merge_runs(runs, check_new=True)
             self.statusBar().showMessage(
-                f"Auto-refresh {time.strftime('%H:%M:%S')}: {len(new)} new runs", 10000)
+                f"Auto-refresh {time.strftime('%H:%M:%S')}: {len(changed)} new or "
+                "newly finished runs", 10000)
         else:
             checked = sd.default_selection(runs, self._registry, self.query.max_curves())
             self.table.model.set_runs(runs, checked)
@@ -253,6 +289,7 @@ class ScanViewerWindow(QMainWindow):
         self._progress.setFormat(f"{done}/{total} runs")
 
     def _on_failed(self, message: str) -> None:
+        self._pending_fetch = False         # no follow-up job after a failure (review S3)
         self.statusBar().showMessage(message.splitlines()[0], 15000)
         if self._job_mode != "auto":
             QMessageBox.warning(self, "Tiled", message)
@@ -272,6 +309,7 @@ class ScanViewerWindow(QMainWindow):
             self._fetch_missing()
 
     def _on_cancel(self) -> None:
+        self._pending_fetch = False         # cancel means no follow-up job (review S3)
         if self._job is not None:
             self._job.cancel()
             self.statusBar().showMessage("Cancelling after the current request…")
@@ -310,6 +348,8 @@ class ScanViewerWindow(QMainWindow):
     # --- server status --------------------------------------------------------------
 
     def _check_server(self) -> None:
+        if self._closing:
+            return
         job = ServerCheckJob(self._client_factory, self)
         job.checked.connect(self._on_server_info)
         job.failed.connect(lambda msg: self.query.set_server_status(msg, ok=False))
@@ -352,6 +392,8 @@ class ScanViewerWindow(QMainWindow):
                 state = json.load(fh)
         except (OSError, ValueError):
             return
+        if not isinstance(state, dict):                   # e.g. null or [] (review S6)
+            return
         try:
             from .._qt import QtCore
             geometry = state.get("geometry")
@@ -366,17 +408,39 @@ class ScanViewerWindow(QMainWindow):
             if not isinstance(plots, dict):              # session files before 0.3
                 plots = {"normalise": state.get("normalise", False)}
             self.plots.restore(plots)
-        except (TypeError, ValueError):
-            pass
+        except (AttributeError, KeyError, TypeError, ValueError):
+            pass                                          # a damaged file never stops start-up
+
+    def _close_wait_ms(self) -> int:
+        """How long closing waits for a running job, in ms.
+
+        A job is cancelled between requests only, so the request in flight
+        must be allowed to finish or time out: the client's timeout plus its
+        throttle interval plus ``CLOSE_MARGIN_S``.  Destroying a ``QThread``
+        that still runs aborts the process (code review 2026-12, S1).
+        """
+        timeout = float(self._cfg.get("tiled_timeout_s", 10) or 10)
+        interval = float(self._cfg.get("tiled_min_interval_s", 0) or 0)
+        return int(1000 * (timeout + interval + CLOSE_MARGIN_S))
 
     def closeEvent(self, event) -> None:
+        self._closing = True                              # no new jobs from here on
+        self._pending_fetch = False
         self._auto_timer.stop()
-        for job in (self._job, self._server_job):
+        jobs = [job for job in (self._job, self._server_job) if job is not None]
+        for job in jobs:
             try:
-                if job is not None and job.isRunning():
-                    if hasattr(job, "cancel"):
-                        job.cancel()
-                    job.wait(3000)
+                if job.isRunning() and hasattr(job, "cancel"):
+                    job.cancel()
+            except RuntimeError:
+                pass                                      # already deleted by Qt
+        wait_ms = self._close_wait_ms()
+        for job in jobs:
+            try:
+                if job.isRunning():
+                    self.statusBar().showMessage("Waiting for the Tiled server to answer…")
+                    if not job.wait(wait_ms):
+                        logger.warning("Scan viewer job still running after %d ms", wait_ms)
             except RuntimeError:
                 pass                                      # already deleted by Qt
         self._save_session()

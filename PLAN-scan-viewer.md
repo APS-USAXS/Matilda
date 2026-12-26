@@ -253,7 +253,8 @@ Plan checkboxes are grouped by kind (Tunes / Find, later Line / Energy).
   client, and can be cancelled. Curves appear as they arrive. The UI never
   blocks on the network.
 - **Auto-refresh** re-runs the search only (cheap) and downloads new uids
-  only.
+  only, plus listed runs that were still running at the previous search and
+  have since succeeded (code review 2026-12, S2).
 - **Colours:** ≤10 curves use tab10 with a legend (`#scan HH:MM`). More than
   that uses a time colormap with a colorbar and no legend.
 - **`find_*` scans** share their tune's plot tab and are drawn with a dashed
@@ -748,7 +749,15 @@ Phase 2 status: **T2.1–T2.10 done 2026-12-17; T2.11 macOS + usaxscontrol done,
   CSV export (`write_scans_csv`) live in `scan_data`, headless and tested in
   CI. The GUI only calls them.
 - Checking a run that is not downloaded fetches it. More than 200 downloads
-  ask first. Auto-refresh adds, checks and downloads only new runs.
+  ask first. Auto-refresh adds, checks and downloads only new runs, and
+  updates runs that were running at the previous search.
+- Code review 2026-12 (S1–S6), fixed: closing waits for the request in
+  flight (timeout + throttle + 2 s); Cancel and job failures drop the queued
+  follow-up download; runs without usable data, or declined in the "Many
+  downloads" question, are not requested again until a manual Refresh;
+  `list_columns` pages with `MAX_PAGE`; repeated runs across search pages
+  are dropped; non-finite points no longer decide the verdict; a NaN stored
+  `success` is unknown; a session file holding `null` or `[]` is ignored.
 - The run table shows `MM-DD HH:MM:SS`, with the full date and uid in the
   tooltip.
 - Qt shim gained `QObject`, `QDateTime`, `QDateTimeEdit`, `QTableView`,

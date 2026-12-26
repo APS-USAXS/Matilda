@@ -271,3 +271,242 @@ def test_trend_breaks_at_energy_change():
     scans = [scan(4.0, 17.0, 4), scan(3.0, 21.0, 3), scan(1.0, 21.0, 1), scan(2.0, 21.0, None)]
     segments = trend_points(scans, "center", 0.005)
     assert [[p[1] for p in seg] for seg in segments] == [[1, 3], [4]]
+
+
+# --- code review 2026-12, section S ---------------------------------------------
+
+def test_close_waits_for_request_timeout(app):
+    """S1: closing waits for the request in flight, not a fixed 3 s."""
+    win = make_window(app)
+    assert win._close_wait_ms() >= 1000 * win._cfg["tiled_timeout_s"]
+    win.close()
+
+
+def test_close_during_slow_server_check_does_not_destroy_running_thread(app):
+    """S1: a server check that blocks longer than the old 3 s wait finishes before close returns."""
+
+    class Slow(ManifestSearchSession):
+        def get(self, url, params=None, timeout=None):
+            time.sleep(3.3)
+            return super().get(url, params, timeout)
+
+    cfg = config.load_config()
+    win = mw.ScanViewerWindow(
+        cfg, client_factory=lambda: TiledClient("http://tiled.test:8000", CAT,
+                                                session=Slow(), min_interval_s=0.0),
+        session_file=None, check_server=True)
+    job = win._server_job
+    assert job.isRunning()
+    win.close()
+    assert not job.isRunning()
+    app.processEvents()
+
+
+class RunningSession(ManifestSearchSession):
+    """Search reports the runs in ``running`` without an exit status (still running)."""
+
+    running: set = set()
+
+    def get(self, url, params=None, timeout=None):
+        response = super().get(url, params, timeout)
+        if url.endswith(f"/search/{CAT}"):
+            for entry in response._body["data"]:
+                if entry["id"] in self.running:
+                    md = dict(entry["attributes"]["metadata"]["selected"])
+                    md.pop("exit_status", None)
+                    entry["attributes"]["metadata"]["selected"] = md
+        return response
+
+
+def summary_of(plan, scan_id, **changes):
+    import dataclasses
+
+    from matilda.tiled_client import RunSummary
+    run = next(r for r in MANIFEST["runs"] if r["plan_name"] == plan and r["scan_id"] == scan_id)
+    summary = RunSummary.from_search_entry({"id": run["uid"],
+                                            "attributes": {"metadata": run["metadata"]}})
+    return dataclasses.replace(summary, **changes)
+
+
+def test_merge_runs_replaces_unfinished_runs(app):
+    """S2: a run listed while running is replaced once its fresh summary is finished."""
+    from matilda.gui.scan_viewer.run_table import RunTableModel
+    model = RunTableModel(sd.load_registry(config.load_config()))
+    running = summary_of("tune_ar", 4330, exit_status=None)
+    aborted = summary_of("tune_ar", 1558)
+    model.set_runs([running, aborted], [])
+    still = model.merge_runs([running, aborted], check_new=True)
+    assert still == [] and model.checked_uids() == []
+
+    done = summary_of("tune_ar", 4330)
+    new = summary_of("tune_ar", 4325)
+    changed = model.merge_runs([new, done, summary_of("tune_ar", 1558, exit_status="success")],
+                               check_new=True)
+    assert set(changed) == {done.uid, new.uid}               # finished runs are never replaced
+    by_uid = {r.uid: r for r in model.runs()}
+    assert by_uid[done.uid].exit_status == "success"
+    assert by_uid[aborted.uid].exit_status == "abort"
+    assert set(model.checked_uids()) == {done.uid, new.uid}
+    assert len(model.runs()) == 3
+
+
+def test_auto_refresh_picks_up_run_that_was_running(app):
+    """S2: auto-refresh checks, downloads and plots a tune that was running at the search."""
+    uid = uid_of("tune_ar", 4330)
+    RunningSession.running = {uid}
+    try:
+        win = make_window(app, session_cls=RunningSession)
+        win.refresh()
+        wait_idle(app, win)
+        assert uid not in win.table.model.checked_uids()
+        assert win.scan(uid) is None
+        RunningSession.running = set()
+        win.refresh(auto=True)
+        wait_idle(app, win)
+        assert uid in win.table.model.checked_uids()
+        scan = win.scan(uid)
+        assert scan is not None and scan.run.finished and uid in win._cache
+        assert any(s.uid == uid for s in win.plots._plots["ar"].scans)
+        win.close()
+    finally:
+        RunningSession.running = set()
+
+
+class FlakySession(ManifestSearchSession):
+    """Search works; data requests of the uids in ``no_data`` give 404 (no usable
+    data), those in ``down`` fail as if the server went away.  Requests are
+    counted per uid across all clients (each job builds its own session)."""
+
+    no_data: set = set()
+    down: bool = False
+    delay: float = 0.0
+    requests: dict = {}
+
+    def get(self, url, params=None, timeout=None):
+        if "/primary/data" in url and "/node/full/" in url:
+            import requests as rq
+            uid = url.split(f"/node/full/{CAT}/")[1].split("/")[0]
+            FlakySession.requests[uid] = FlakySession.requests.get(uid, 0) + 1
+            time.sleep(self.delay)
+            if self.down:
+                raise rq.ConnectionError("refused")
+            if uid in self.no_data:
+                return Resp(404, {"detail": f"No such entry: {uid}/primary"})
+        return super().get(url, params, timeout)
+
+
+@pytest.fixture
+def flaky():
+    FlakySession.no_data, FlakySession.down = set(), False
+    FlakySession.delay, FlakySession.requests = 0.0, {}
+    yield FlakySession
+    FlakySession.no_data, FlakySession.down = set(), False
+    FlakySession.delay, FlakySession.requests = 0.0, {}
+
+
+def test_cancel_and_failure_clear_pending_fetch(app):
+    """S3: _on_cancel and _on_failed drop a queued follow-up download."""
+    win = make_window(app)
+    win._pending_fetch = True
+    win._on_cancel()
+    assert not win._pending_fetch
+    win._pending_fetch = True
+    win._job_mode = "auto"                                # no dialog
+    win._on_failed("Tiled error: test")
+    assert not win._pending_fetch
+    win.close()
+
+
+def test_server_failure_mid_download_shows_one_error(app, monkeypatch, flaky):
+    """S3: a failed refresh does not start a second job (and a second dialog)."""
+    shown = []
+    monkeypatch.setattr(mw.QMessageBox, "warning", lambda *a, **k: shown.append(a[2]))
+    flaky.down = True
+    win = make_window(app, session_cls=flaky)
+    starts = []
+    start_job = win._start_job
+    win._start_job = lambda job, mode: (starts.append(mode), start_job(job, mode))
+    win.refresh()
+    wait_idle(app, win)
+    assert len(shown) == 1 and "not reachable" in shown[0]
+    assert starts == ["refresh"]
+    win.close()
+
+
+def test_cancel_during_refresh_is_honoured(app, flaky):
+    """S3: cancelling a refresh does not start a download job for the rest."""
+    flaky.delay = 0.05
+    win = make_window(app, session_cls=flaky)
+    starts = []
+    start_job = win._start_job
+    win._start_job = lambda job, mode: (starts.append(mode), start_job(job, mode))
+    win.refresh()
+    end = time.monotonic() + 5
+    while not win._pending_fetch and time.monotonic() < end:   # runs listed, download queued
+        app.processEvents()
+        time.sleep(0.005)
+    assert win._pending_fetch
+    win._on_cancel()
+    wait_idle(app, win)
+    assert starts == ["refresh"]
+    checked = win.table.model.checked_uids()
+    assert sum(1 for u in checked if win.scan(u) is None) > 0    # really stopped early
+    win.close()
+
+
+def test_runs_without_data_are_not_requested_again(app, flaky):
+    """S4: a run that gave no data is skipped by later checkbox changes until Refresh."""
+    empty = uid_of("tune_ar", 4325)
+    flaky.no_data = {empty}
+    win = make_window(app, session_cls=flaky)
+    win.refresh()
+    wait_idle(app, win)
+    assert empty in win.table.model.checked_uids() and win.scan(empty) is None
+    assert flaky.requests[empty] == 1
+    aborted = uid_of("tune_ar", 1558)
+    win.table.model.set_checked(win.table.model.checked_uids() + [aborted])
+    wait_idle(app, win)
+    assert win.scan(aborted) is not None
+    assert flaky.requests[empty] == 1                        # not asked again
+    win.table._none()
+    win.table._all()
+    wait_idle(app, win)
+    assert flaky.requests[empty] == 1
+    win.refresh()                                            # manual Refresh resets
+    wait_idle(app, win)
+    assert flaky.requests[empty] == 2
+    win.close()
+
+
+def test_declined_downloads_are_not_asked_again(app, monkeypatch, flaky):
+    """S4: runs declined in "Many downloads" are not offered again on the next click."""
+    asked = []
+
+    def question(*args, **kwargs):
+        asked.append(args[2])
+        return mw.QMessageBox.StandardButton.No
+
+    monkeypatch.setattr(mw.QMessageBox, "question", question)
+    monkeypatch.setattr(mw, "CONFIRM_DOWNLOADS", 0)
+    win = make_window(app, session_cls=flaky)
+    win.refresh()
+    wait_idle(app, win)
+    aborted = uid_of("tune_ar", 1558)
+    win.table.model.set_checked(win.table.model.checked_uids() + [aborted])
+    wait_idle(app, win)
+    assert len(asked) == 1 and win.scan(aborted) is None
+    win.table._none()
+    win.table._all()
+    wait_idle(app, win)
+    assert len(asked) == 1 and aborted not in flaky.requests
+    win.close()
+
+
+@pytest.mark.parametrize("content", ["null", "[]", "42", '"text"', '{"query": [], "plots": 3}'])
+def test_damaged_session_file_does_not_stop_start(app, tmp_path, content):
+    """S6: a session file holding null, [] or other non-objects is ignored."""
+    path = tmp_path / "session.json"
+    path.write_text(content)
+    win = make_window(app, session_file=str(path))
+    assert win.isWindow()
+    win.close()

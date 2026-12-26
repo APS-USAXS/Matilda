@@ -151,7 +151,7 @@ def _get_epics_diagnostics(test_pvs=None):
         lines.append("PV connectivity test (timeout=0.5 s each):")
         for pv in test_pvs:
             try:
-                val = epics.caget(pv, timeout=0.5)
+                val = epics.caget(pv, timeout=0.5, connection_timeout=0.5)
                 if val is None:
                     lines.append(f"  {pv}  →  TIMEOUT / no connection")
                 else:
@@ -160,6 +160,42 @@ def _get_epics_diagnostics(test_pvs=None):
                 lines.append(f"  {pv}  →  ERROR: {exc}")
 
     return "\n".join(lines)
+
+
+# Short timeouts: every EPICS call in this module runs on the GUI thread.
+# pyepics defaults (5 s) froze the whole window, STOP button included.
+EPICS_CONNECTION_TIMEOUT = 1.0   # s, one-shot read / write on a button click
+EPICS_GET_TIMEOUT = 0.5          # s
+EPICS_POLL_TIMEOUT = 0.1         # s, monitored PVs read by the 2 Hz display
+
+
+def _epics_read(pvname: str) -> float | None:
+    """Fresh one-shot read of a numeric PV.
+
+    Returns None when the PV cannot be read (pyepics missing, no connection,
+    timeout, exception, non-numeric value).  Callers that gate a motor move
+    on the result must treat None as "cannot verify - do not move".
+    """
+    if not EPICS_AVAILABLE:
+        return None
+    try:
+        val = epics.caget(pvname, use_monitor=False, timeout=EPICS_GET_TIMEOUT,
+                          connection_timeout=EPICS_CONNECTION_TIMEOUT)
+    except Exception:
+        return None
+    return _finite_or_none(val)
+
+
+def _epics_write(pvname: str, value) -> bool:
+    """caput without waiting for completion; True only if CA accepted the put."""
+    if not EPICS_AVAILABLE:
+        return False
+    try:
+        res = epics.caput(pvname, value, wait=False,
+                          connection_timeout=EPICS_CONNECTION_TIMEOUT)
+    except Exception:
+        return False
+    return res is not None and res > 0
 
 
 # ---------------------------------------------------------------------------
@@ -195,15 +231,42 @@ def validate_sample_name(name: str) -> bool:
 
 @dataclass
 class SampleRow:
-    """One row in the sample table."""
+    """One row in the sample table.
+
+    ``sx`` / ``sy`` are ``None`` when the cell is empty.  A row without both
+    positions is never exported, estimated or driven to (as in Igor, where
+    an empty position cell is skipped).
+    """
     name: str = ""
-    sx: float = 0.0
-    sy: float = 0.0
+    sx: float | None = None
+    sy: float | None = None
     thickness: float = DEFAULT_THICKNESS
     usaxs: bool = True
     saxs: bool = True
     waxs: bool = True
     metadata: str = ""
+
+
+def _finite_or_none(value) -> float | None:
+    """Return *value* as a float, or None if it is None / empty / not finite."""
+    if value is None:
+        return None
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return None
+    return v if math.isfinite(v) else None
+
+
+def has_position(row: SampleRow) -> bool:
+    """True if *row* has both SX and SY (finite numbers)."""
+    return _finite_or_none(row.sx) is not None and _finite_or_none(row.sy) is not None
+
+
+def _fmt_pos(value) -> str:
+    """Table / label text for a position: '' when empty."""
+    v = _finite_or_none(value)
+    return "" if v is None else f"{v:.3f}"
 
 
 @dataclass
@@ -358,6 +421,14 @@ def generate_plate_image(plate_name: str, generic_params: dict | None = None,
 # HDF5 persistence
 # ---------------------------------------------------------------------------
 
+# Sample-plate file format version (file attribute "version", informational).
+#   3.0  sx / sy hold 0.0 where the cell was empty (empty and 0.0 were the same).
+#   3.1  adds int datasets "sx_defined" / "sy_defined" (1 = position present).
+#        sx / sy still hold 0.0 where empty, so Matilda <= 0.4 reads 3.1 files
+#        exactly as it read its own (it showed 0.0 as an empty cell).
+SAMPLE_PLATE_FILE_VERSION = "3.1"
+
+
 def _write_set_to_group(grp, ss: SampleSet) -> None:
     """Write a SampleSet to an open HDF5 group."""
     grp.attrs["name"] = ss.name
@@ -365,8 +436,10 @@ def _write_set_to_group(grp, ss: SampleSet) -> None:
     grp.attrs["saxs_all"] = int(ss.saxs_all)
     grp.attrs["waxs_all"] = int(ss.waxs_all)
     names_arr = np.array([r.name.encode() for r in ss.rows])
-    sx_arr = np.array([r.sx for r in ss.rows])
-    sy_arr = np.array([r.sy for r in ss.rows])
+    sx_vals = [_finite_or_none(r.sx) for r in ss.rows]
+    sy_vals = [_finite_or_none(r.sy) for r in ss.rows]
+    sx_arr = np.array([0.0 if v is None else v for v in sx_vals], dtype=float)
+    sy_arr = np.array([0.0 if v is None else v for v in sy_vals], dtype=float)
     th_arr = np.array([r.thickness for r in ss.rows])
     u_arr = np.array([int(r.usaxs) for r in ss.rows])
     s_arr = np.array([int(r.saxs) for r in ss.rows])
@@ -375,6 +448,8 @@ def _write_set_to_group(grp, ss: SampleSet) -> None:
     grp.create_dataset("name", data=names_arr)
     grp.create_dataset("sx", data=sx_arr)
     grp.create_dataset("sy", data=sy_arr)
+    grp.create_dataset("sx_defined", data=np.array([int(v is not None) for v in sx_vals]))
+    grp.create_dataset("sy_defined", data=np.array([int(v is not None) for v in sy_vals]))
     grp.create_dataset("thickness", data=th_arr)
     grp.create_dataset("usaxs", data=u_arr)
     grp.create_dataset("saxs", data=s_arr)
@@ -393,6 +468,23 @@ def _read_set_from_group(grp) -> SampleSet:
         item = grp.get(key)
         return item[:] if isinstance(item, h5py.Dataset) else []
 
+    def _pos(arr, mask_key, i):
+        """Position i, or None if empty.
+
+        Files with a "<axis>_defined" mask (format 3.1+) use it; older files
+        stored an empty cell as 0.0 and the editor showed 0.0 as empty, so
+        0.0 reads back as empty there.
+        """
+        if i >= len(arr):
+            return None
+        v = _finite_or_none(arr[i])
+        if v is None:
+            return None
+        mask = grp.get(mask_key)
+        if isinstance(mask, h5py.Dataset):
+            return v if i < mask.shape[0] and bool(mask[i]) else None
+        return None if v == 0.0 else v
+
     names_arr = _ds("name")
     sx_arr = _ds("sx")
     sy_arr = _ds("sy")
@@ -405,8 +497,8 @@ def _read_set_from_group(grp) -> SampleSet:
     for i in range(len(names_arr)):
         row = SampleRow(
             name=names_arr[i].decode() if hasattr(names_arr[i], "decode") else str(names_arr[i]),
-            sx=float(sx_arr[i]) if i < len(sx_arr) else 0.0,
-            sy=float(sy_arr[i]) if i < len(sy_arr) else 0.0,
+            sx=_pos(sx_arr, "sx_defined", i),
+            sy=_pos(sy_arr, "sy_defined", i),
             thickness=float(th_arr[i]) if i < len(th_arr) else DEFAULT_THICKNESS,
             usaxs=bool(u_arr[i]) if i < len(u_arr) else True,
             saxs=bool(s_arr[i]) if i < len(s_arr) else True,
@@ -418,6 +510,15 @@ def _read_set_from_group(grp) -> SampleSet:
     return ss
 
 
+def _check_set_names(sets: dict) -> None:
+    """Raise ValueError for a set name that cannot be an HDF5 group name."""
+    for name in sets:
+        if not isinstance(name, str) or not name.strip() or "/" in name or name in (".", ".."):
+            raise ValueError(
+                f"Invalid sample-set name {name!r}: a set name must not be empty "
+                "and must not contain '/'.")
+
+
 def save_state_to_hdf5(path: str, sets: dict[str, SampleSet],
                         current_set: "SampleSet | None" = None,
                         export_order: str = "USAXS-SAXS-WAXS",
@@ -426,10 +527,32 @@ def save_state_to_hdf5(path: str, sets: dict[str, SampleSet],
                         timing: dict | None = None,
                         hook: dict | None = None) -> None:
     """Save full tool state to HDF5: saved sets, current set, export controls,
-    timing constants, and hook function settings."""
+    timing constants, and hook function settings.
+
+    Set names are checked before anything is written, and the file is written
+    to a temporary name and then renamed, so a failure leaves an existing
+    file untouched.
+
+    Raises:
+        ValueError: a set name is empty or contains '/'.
+    """
+    _check_set_names(sets)
+    tmp = f"{path}.tmp-{os.getpid()}"
+    try:
+        _write_state_file(tmp, sets, current_set, export_order, cmd_filename,
+                          export_list_mode, timing, hook)
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
+
+
+def _write_state_file(path, sets, current_set, export_order, cmd_filename,
+                      export_list_mode, timing, hook) -> None:
     with h5py.File(path, "w") as f:
         f.attrs["creator"] = "Matilda SamplePlateSetup"
-        f.attrs["version"] = "3.0"
+        f.attrs["version"] = SAMPLE_PLATE_FILE_VERSION
         f.attrs["saved"] = datetime.datetime.now().isoformat()
         f.attrs["export_order"] = export_order
         f.attrs["cmd_filename"] = cmd_filename
@@ -526,15 +649,26 @@ def load_sets_from_hdf5(path: str) -> dict[str, SampleSet]:
 # Command file generation
 # ---------------------------------------------------------------------------
 
-def check_for_blanks(sample_set: SampleSet) -> str:
-    """Return a warning string if there are not enough blank measurements."""
+def check_for_blanks(sample_sets: "SampleSet | list[SampleSet]") -> str:
+    """Return a warning string if there are not enough blank measurements.
+
+    Accepts one set or all sets being exported; the rows are pooled.  Only
+    rows that will be exported (name and both positions) count.
+    """
+    if isinstance(sample_sets, SampleSet):
+        sample_sets = [sample_sets]
     warnings = []
-    usaxs_names = [r.name for r in sample_set.rows
-                   if r.name and (sample_set.usaxs_all or r.usaxs)]
-    saxs_names = [r.name for r in sample_set.rows
-                  if r.name and (sample_set.saxs_all or r.saxs)]
-    waxs_names = [r.name for r in sample_set.rows
-                  if r.name and (sample_set.waxs_all or r.waxs)]
+    usaxs_names, saxs_names, waxs_names = [], [], []
+    for ss in sample_sets:
+        for r in ss.rows:
+            if not (r.name and has_position(r)):
+                continue
+            if ss.usaxs_all or r.usaxs:
+                usaxs_names.append(r.name)
+            if ss.saxs_all or r.saxs:
+                saxs_names.append(r.name)
+            if ss.waxs_all or r.waxs:
+                waxs_names.append(r.name)
 
     blank_re = re.compile(r"(blank|empty)", re.IGNORECASE)
 
@@ -559,11 +693,24 @@ def check_for_blanks(sample_set: SampleSet) -> str:
 def generate_command_file(sets_to_export: list[SampleSet],
                           export_order: str = "USAXS-SAXS-WAXS",
                           include_header: bool = True,
-                          hook_offsets: list | None = None) -> str:
-    """Generate the ASCII command file content for one or more SampleSets."""
+                          hook_offsets: list | None = None,
+                          default_thickness: float = DEFAULT_THICKNESS) -> str:
+    """Generate the ASCII command file content for one or more SampleSets.
+
+    Args:
+        default_thickness: thickness [mm] written for rows whose thickness is
+            blank, zero or negative.
+
+    The experiment name and hook suffixes are written through
+    :func:`sanitize_sample_name`, like sample names, so quotes and spaces
+    cannot break the command-file syntax.
+    """
+    if not (default_thickness > 0):
+        default_thickness = DEFAULT_THICKNESS
     lines = []
     if include_header:
-        exp_name = sets_to_export[0].name if sets_to_export else "experiment"
+        exp_name = (sanitize_sample_name(sets_to_export[0].name) if sets_to_export
+                    else "") or "experiment"
         lines += [
             f'        CURRENT_EXPERIMENT_NAME "{exp_name}"',
             "        # This file runs USAXS, SAXS and WAXS scans according to the syntax shown below",
@@ -585,54 +732,57 @@ def generate_command_file(sets_to_export: list[SampleSet],
 
     for ss in sets_to_export:
         lines.append("")
-        lines += _write_commands_for_set(ss, export_order)
+        lines += _write_commands_for_set(ss, export_order, default_thickness=default_thickness)
 
     if hook_offsets:
         for (dsx, dsy, suffix, enabled) in hook_offsets:
             if not enabled:
                 continue
+            suffix = sanitize_sample_name(str(suffix))
             lines.append("")
             lines.append(f"        # Hook offset: SX+{dsx:.2f}, SY+{dsy:.2f}, suffix='{suffix}'")
             for ss in sets_to_export:
-                lines += _write_commands_for_set(ss, export_order, sx_offset=dsx, sy_offset=dsy, name_suffix=suffix)
+                lines += _write_commands_for_set(ss, export_order, sx_offset=dsx, sy_offset=dsy,
+                                                 name_suffix=suffix,
+                                                 default_thickness=default_thickness)
 
     return "\n".join(lines)
 
 
 def _write_commands_for_set(ss: SampleSet, export_order: str,
                             sx_offset: float = 0.0, sy_offset: float = 0.0,
-                            name_suffix: str = "") -> list[str]:
+                            name_suffix: str = "",
+                            default_thickness: float = DEFAULT_THICKNESS) -> list[str]:
     lines = []
 
+    # A row is exported only with a name and both positions (Igor skips rows
+    # with an empty position cell).
     def usaxs_rows():
         return [r for r in ss.rows
-                if r.name and r.sx != "" and r.sy != ""
-                and (ss.usaxs_all or r.usaxs)]
+                if r.name and has_position(r) and (ss.usaxs_all or r.usaxs)]
 
     def saxs_rows():
         return [r for r in ss.rows
-                if r.name and r.sx != "" and r.sy != ""
-                and (ss.saxs_all or r.saxs)]
+                if r.name and has_position(r) and (ss.saxs_all or r.saxs)]
 
     def waxs_rows():
         return [r for r in ss.rows
-                if r.name and r.sx != "" and r.sy != ""
-                and (ss.waxs_all or r.waxs)]
+                if r.name and has_position(r) and (ss.waxs_all or r.waxs)]
 
     def fmt_usaxs(r: SampleRow):
-        t = r.thickness if r.thickness > 0 else DEFAULT_THICKNESS
+        t = r.thickness if r.thickness > 0 else default_thickness
         sx = r.sx + sx_offset
         sy = r.sy + sy_offset
         return f'      USAXSscan      {sx:.3f}      {sy:.3f}      {t:.3f}      "{r.name}{name_suffix}"'
 
     def fmt_saxs(r: SampleRow):
-        t = r.thickness if r.thickness > 0 else DEFAULT_THICKNESS
+        t = r.thickness if r.thickness > 0 else default_thickness
         sx = r.sx + sx_offset
         sy = r.sy + sy_offset
         return f'      saxsExp        {sx:.3f}      {sy:.3f}      {t:.3f}      "{r.name}{name_suffix}"'
 
     def fmt_waxs(r: SampleRow):
-        t = r.thickness if r.thickness > 0 else DEFAULT_THICKNESS
+        t = r.thickness if r.thickness > 0 else default_thickness
         sx = r.sx + sx_offset
         sy = r.sy + sy_offset
         return f'      waxsExp        {sx:.3f}      {sy:.3f}      {t:.3f}      "{r.name}{name_suffix}"'
@@ -684,7 +834,7 @@ def _write_commands_for_set(ss: SampleSet, export_order: str,
         lines.append("        #Combined USAXS - SAXS - WAXS measurements")
         lines.append("")
         for r in usaxs_rows():
-            t = r.thickness if r.thickness > 0 else DEFAULT_THICKNESS
+            t = r.thickness if r.thickness > 0 else default_thickness
             sx = r.sx + sx_offset
             sy = r.sy + sy_offset
             lines.append(f'      USAXSscan      {sx:.3f}      {sy:.3f}      {t:.3f}      "{r.name}{name_suffix}"')
@@ -714,12 +864,13 @@ def estimate_run_time(ss: SampleSet, usaxs_time: float, saxs_time: float,
     """
     Returns (num_usaxs, num_saxs, num_waxs, total_minutes).
     """
+    # Same row selection as the command-file export.
     usaxs_rows = [r for r in ss.rows
-                  if r.name and (ss.usaxs_all or r.usaxs)]
+                  if r.name and has_position(r) and (ss.usaxs_all or r.usaxs)]
     saxs_rows = [r for r in ss.rows
-                 if r.name and (ss.saxs_all or r.saxs)]
+                 if r.name and has_position(r) and (ss.saxs_all or r.saxs)]
     waxs_rows = [r for r in ss.rows
-                 if r.name and (ss.waxs_all or r.waxs)]
+                 if r.name and has_position(r) and (ss.waxs_all or r.waxs)]
 
     def total_travel(rows):
         dist = 0.0
@@ -800,6 +951,7 @@ class SampleTable(QTableWidget):
         self.customContextMenuRequested.connect(self._show_context_menu)
         self.cellChanged.connect(self._on_cell_changed)
         self._block_signals = False
+        self.default_thickness = DEFAULT_THICKNESS   # mm, for inserted rows
 
     def _on_cell_changed(self, row, col):
         if not self._block_signals:
@@ -825,9 +977,10 @@ class SampleTable(QTableWidget):
         r = self.rowCount()
         self.insertRow(r)
         self.setItem(r, COL_NAME, QTableWidgetItem(row.name))
-        self.setItem(r, COL_SX, QTableWidgetItem(f"{row.sx:.3f}" if row.sx else ""))
-        self.setItem(r, COL_SY, QTableWidgetItem(f"{row.sy:.3f}" if row.sy else ""))
-        self.setItem(r, COL_THICK, QTableWidgetItem(f"{row.thickness:.3f}"))
+        self.setItem(r, COL_SX, QTableWidgetItem(_fmt_pos(row.sx)))
+        self.setItem(r, COL_SY, QTableWidgetItem(_fmt_pos(row.sy)))
+        self.setItem(r, COL_THICK, QTableWidgetItem(
+            f"{row.thickness:.3f}" if row.thickness > 0 else ""))   # empty = default
         for col, val in ((COL_USAXS, row.usaxs), (COL_SAXS, row.saxs), (COL_WAXS, row.waxs)):
             chk = QCheckBox()
             chk.setChecked(val)
@@ -855,15 +1008,20 @@ class SampleTable(QTableWidget):
 
             rows.append(SampleRow(
                 name=txt(COL_NAME),
-                sx=num(COL_SX),
-                sy=num(COL_SY),
-                thickness=num(COL_THICK, DEFAULT_THICKNESS),
+                sx=_finite_or_none(txt(COL_SX)),     # empty cell -> None
+                sy=_finite_or_none(txt(COL_SY)),
+                thickness=num(COL_THICK, 0.0),      # blank -> default at export
                 usaxs=chk(COL_USAXS),
                 saxs=chk(COL_SAXS),
                 waxs=chk(COL_WAXS),
                 metadata=txt(COL_META),
             ))
         return rows
+
+    def selected_row(self) -> int | None:
+        """First selected row (0-based), or None if nothing is selected."""
+        rows = [ix.row() for ix in self.selectionModel().selectedIndexes()]
+        return min(rows) if rows else None
 
     def _current_row(self):
         rows = self.selectedItems()
@@ -877,7 +1035,7 @@ class SampleTable(QTableWidget):
         self.setItem(r, COL_NAME, QTableWidgetItem(""))
         self.setItem(r, COL_SX, QTableWidgetItem(""))
         self.setItem(r, COL_SY, QTableWidgetItem(""))
-        self.setItem(r, COL_THICK, QTableWidgetItem(f"{DEFAULT_THICKNESS:.3f}"))
+        self.setItem(r, COL_THICK, QTableWidgetItem(f"{self.default_thickness:.3f}"))
         for col, val in ((COL_USAXS, True), (COL_SAXS, True), (COL_WAXS, True)):
             chk = QCheckBox()
             chk.setChecked(val)
@@ -893,7 +1051,7 @@ class SampleTable(QTableWidget):
         self.setItem(r, COL_NAME, QTableWidgetItem(""))
         self.setItem(r, COL_SX, QTableWidgetItem(""))
         self.setItem(r, COL_SY, QTableWidgetItem(""))
-        self.setItem(r, COL_THICK, QTableWidgetItem(f"{DEFAULT_THICKNESS:.3f}"))
+        self.setItem(r, COL_THICK, QTableWidgetItem(f"{self.default_thickness:.3f}"))
         for col, val in ((COL_USAXS, True), (COL_SAXS, True), (COL_WAXS, True)):
             chk = QCheckBox()
             chk.setChecked(val)
@@ -920,8 +1078,8 @@ class SampleTable(QTableWidget):
             row = rows[r]
             ri = r + 1
             self.setItem(ri, COL_NAME, QTableWidgetItem(row.name))
-            self.setItem(ri, COL_SX, QTableWidgetItem(f"{row.sx:.3f}"))
-            self.setItem(ri, COL_SY, QTableWidgetItem(f"{row.sy:.3f}"))
+            self.setItem(ri, COL_SX, QTableWidgetItem(_fmt_pos(row.sx)))
+            self.setItem(ri, COL_SY, QTableWidgetItem(_fmt_pos(row.sy)))
             self.setItem(ri, COL_THICK, QTableWidgetItem(f"{row.thickness:.3f}"))
             for col, val in ((COL_USAXS, row.usaxs), (COL_SAXS, row.saxs), (COL_WAXS, row.waxs)):
                 chk = QCheckBox()
@@ -1166,7 +1324,11 @@ class SampleTable(QTableWidget):
         if not text:
             return
         r = self._current_row()
-        for line in text.split("\n"):
+        # splitlines(): no phantom empty last line from Excel / LibreOffice
+        # (it used to blank the next row's name), and \r\n is handled.
+        for line in text.splitlines():
+            if not line.strip():
+                continue
             parts = line.split("\t")
             if r >= self.rowCount():
                 self._append_row(SampleRow())
@@ -1211,7 +1373,10 @@ class SampleTable(QTableWidget):
         menu.exec(self.viewport().mapToGlobal(pos))
 
     def set_position_for_current_row(self, sx: float, sy: float):
-        r = self._current_row()
+        self.set_position_for_row(self._current_row(), sx, sy)
+
+    def set_position_for_row(self, r: int, sx: float, sy: float):
+        """Write SX/SY into table row *r* (0-based) and emit dataChanged."""
         if 0 <= r < self.rowCount():
             self.setItem(r, COL_SX, QTableWidgetItem(f"{sx:.3f}"))
             self.setItem(r, COL_SY, QTableWidgetItem(f"{sy:.3f}"))
@@ -1319,7 +1484,7 @@ class PlateCanvas(pg.GraphicsLayoutWidget):
         font = QFont("Arial", self._current_font_size())
         spots = []
         for i, r in enumerate(rows):
-            if r.name and r.sx is not None and r.sy is not None:
+            if r.name and has_position(r):
                 color = "r" if i == current_row else "y"
                 spots.append({
                     "pos": (r.sx, r.sy),
@@ -1444,35 +1609,73 @@ class MultiSetExportWidget(QWidget):
 
 class BeamlineSurveyDialog(QDialog):
     """
-    Modal-less dialog for driving sample stage motors at the beamline.
+    Modeless dialog for driving the sample stage at the beamline.
     Requires pyepics (EPICS_AVAILABLE must be True).
+
+    Safety rules (all EPICS traffic runs on the GUI thread, so it is kept short):
+
+    * Every move or slit write first reads ``usxLAX:dataColInProgress``.  A
+      value that cannot be read counts as "cannot verify" and nothing moves.
+    * Jog steps are relative to the motor readback read at click time, never
+      to the table value.  Jog buttons stay disabled until the readback of
+      their axis is available.
+    * The 2 Hz display uses monitored ``epics.PV`` objects and never waits for
+      a connection, so unreachable PVs cannot freeze the window.
+    * STOP is never gated by the busy check.
+
+    "Save current position to table" emits :attr:`positionSaved`; the main
+    window writes the cells immediately, so later table edits cannot
+    overwrite a surveyed position.
     """
-    def __init__(self, sample_set: SampleSet, parent=None):
+    positionSaved = Signal(int, float, float)   # row (0-based), sx, sy [mm]
+
+    def __init__(self, sample_set: SampleSet, parent=None, rows_provider=None):
         super().__init__(parent)
         self.setWindowTitle("Beamline Sample Plate Survey")
         self.setWindowFlags(self.windowFlags() & ~Qt.WindowType.WindowContextHelpButtonHint)
         self._ss = sample_set
+        self._rows_provider = rows_provider     # callable -> list[SampleRow] (live table)
+        self._pvs: dict = {}                    # monitored PVs for the readback display
+        self._targets_seeded = {"SX": False, "SY": False}
         self._epics_timer = QTimer(self)
         self._epics_timer.setInterval(500)  # 2 Hz
         self._epics_timer.timeout.connect(self._poll_epics)
 
         self._build_ui()
 
-        if EPICS_AVAILABLE:
-            self._epics_timer.start()
-        else:
+        if not EPICS_AVAILABLE:
             self._status_lbl.setText("EPICS not available - motor control disabled")
             for btn in self._motor_buttons:
                 btn.setEnabled(False)
+        else:
+            # Until a readback arrives, jogging has nothing to be relative to.
+            self._set_jog_enabled("SX", False)
+            self._set_jog_enabled("SY", False)
+
+    # -- rows ---------------------------------------------------------------
+
+    def _rows(self) -> list[SampleRow]:
+        return self._rows_provider() if self._rows_provider is not None else self._ss.rows
+
+    def _row_index(self) -> int:
+        """Selected row, 0-based (the spin box shows the 1-based table row)."""
+        return self._row_spin.value() - 1
+
+    def refresh_rows(self):
+        """Re-read the table (row count, names, positions) without moving anything."""
+        self._row_spin.setRange(1, max(1, len(self._rows())))
+        self._on_row_changed(self._row_spin.value())
+
+    # -- UI -----------------------------------------------------------------
 
     def _build_ui(self):
         layout = QVBoxLayout(self)
 
-        # Row selection
+        # Row selection (1-based, same numbering as the table header)
         top = QHBoxLayout()
-        top.addWidget(QLabel("Selected row:"))
+        top.addWidget(QLabel("Table row:"))
         self._row_spin = QSpinBox()
-        self._row_spin.setRange(0, max(0, len(self._ss.rows) - 1))
+        self._row_spin.setRange(1, max(1, len(self._rows())))
         self._row_spin.valueChanged.connect(self._on_row_changed)
         top.addWidget(self._row_spin)
         top.addWidget(QLabel("Sample:"))
@@ -1511,24 +1714,31 @@ class BeamlineSurveyDialog(QDialog):
         pos_lay.addWidget(self._sy_tbl, 1, 3)
         layout.addWidget(pos_grp)
 
-        # Target + move buttons
-        tgt_grp = QGroupBox("Target position [mm]")
+        # Last commanded target + jog buttons
+        tgt_grp = QGroupBox("Target position [mm] (last commanded)")
         tgt_lay = QGridLayout(tgt_grp)
         tgt_lay.addWidget(QLabel("SX target:"), 0, 0)
         self._sx_tar = QDoubleSpinBox()
         self._sx_tar.setRange(-300, 300)
         self._sx_tar.setDecimals(3)
+        self._sx_tar.setReadOnly(True)
+        self._sx_tar.setButtonSymbols(QDoubleSpinBox.ButtonSymbols.NoButtons)
         tgt_lay.addWidget(self._sx_tar, 0, 1)
         tgt_lay.addWidget(QLabel("SY target:"), 0, 2)
         self._sy_tar = QDoubleSpinBox()
         self._sy_tar.setRange(-300, 300)
         self._sy_tar.setDecimals(3)
+        self._sy_tar.setReadOnly(True)
+        self._sy_tar.setButtonSymbols(QDoubleSpinBox.ButtonSymbols.NoButtons)
         tgt_lay.addWidget(self._sy_tar, 0, 3)
 
         btn_sx_dn = QPushButton("SX -")
         btn_sx_up = QPushButton("SX +")
         btn_sy_dn = QPushButton("SY -")
         btn_sy_up = QPushButton("SY +")
+        self._jog_buttons = {"SX": (btn_sx_dn, btn_sx_up), "SY": (btn_sy_dn, btn_sy_up)}
+        for btn in (btn_sx_dn, btn_sx_up, btn_sy_dn, btn_sy_up):
+            btn.setToolTip("Step relative to the motor readback")
         self._step_sx = QDoubleSpinBox()
         self._step_sx.setRange(0.01, 100)
         self._step_sx.setValue(1.0)
@@ -1576,6 +1786,7 @@ class BeamlineSurveyDialog(QDialog):
         # Status + diagnostics button on same row
         status_row = QHBoxLayout()
         self._status_lbl = QLabel("Ready")
+        self._status_lbl.setWordWrap(True)
         status_row.addWidget(self._status_lbl, 1)
         btn_diag = QPushButton("EPICS Diagnostics…")
         btn_diag.setToolTip(
@@ -1586,8 +1797,8 @@ class BeamlineSurveyDialog(QDialog):
         layout.addLayout(status_row)
 
         self._motor_buttons = [btn_sx_dn, btn_sx_up, btn_sy_dn, btn_sy_up,
-                                btn_drive, btn_save, btn_go00, btn_stop,
-                                btn_slits_lg, btn_slits_us, btn_slits_sw]
+                               btn_drive, btn_save, btn_go00, btn_stop,
+                               btn_slits_lg, btn_slits_us, btn_slits_sw]
 
         btn_sx_dn.clicked.connect(lambda: self._jog("SX", -self._step_sx.value()))
         btn_sx_up.clicked.connect(lambda: self._jog("SX", +self._step_sx.value()))
@@ -1601,24 +1812,72 @@ class BeamlineSurveyDialog(QDialog):
         btn_slits_us.clicked.connect(lambda: self._set_slits("usaxs"))
         btn_slits_sw.clicked.connect(lambda: self._set_slits("saxswaxs"))
 
-        self._on_row_changed(0)
+        self._on_row_changed(self._row_spin.value())
+
+    def _set_jog_enabled(self, axis: str, enabled: bool):
+        for btn in self._jog_buttons[axis]:
+            btn.setEnabled(enabled)
+
+    # -- lifecycle: poll only while visible -----------------------------------
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if EPICS_AVAILABLE:
+            self._connect_monitors()
+            self._epics_timer.start()
+
+    def hideEvent(self, event):
+        # Covers close, Esc (reject) and the main window hiding the dialog.
+        self._epics_timer.stop()
+        super().hideEvent(event)
 
     def closeEvent(self, event):
         self._epics_timer.stop()
         super().closeEvent(event)
 
-    def _on_row_changed(self, row):
-        if 0 <= row < len(self._ss.rows):
-            r = self._ss.rows[row]
+    def _connect_monitors(self):
+        """Create monitored PVs for the readback display (non-blocking)."""
+        for name in (PV_SX_RBV, PV_SY_RBV):
+            if name in self._pvs:
+                continue
+            try:
+                self._pvs[name] = epics.PV(name, auto_monitor=True,
+                                           connection_timeout=EPICS_CONNECTION_TIMEOUT)
+            except Exception as exc:
+                self._status_lbl.setText(f"EPICS error creating {name}: {exc}")
+
+    def _monitored_value(self, name: str) -> float | None:
+        """Latest monitored value, or None.  Never waits for a connection."""
+        pv = self._pvs.get(name)
+        if pv is None:
+            return None
+        try:
+            if not pv.connected:
+                return None
+            return _finite_or_none(pv.get(timeout=EPICS_POLL_TIMEOUT))
+        except Exception:
+            return None
+
+    # -- row navigation -------------------------------------------------------
+
+    def _on_row_changed(self, _value=None):
+        # Only the table labels follow the row; the targets are what was last
+        # sent to the motors and must not jump to the table value (P1).
+        rows = self._rows()
+        i = self._row_index()
+        if 0 <= i < len(rows):
+            r = rows[i]
             self._sample_lbl.setText(r.name)
-            self._sx_tbl.setText(f"{r.sx:.3f}")
-            self._sy_tbl.setText(f"{r.sy:.3f}")
-            self._sx_tar.setValue(r.sx)
-            self._sy_tar.setValue(r.sy)
+            self._sx_tbl.setText(_fmt_pos(r.sx) or "---")
+            self._sy_tbl.setText(_fmt_pos(r.sy) or "---")
+        else:
+            self._sample_lbl.setText("")
+            self._sx_tbl.setText("---")
+            self._sy_tbl.setText("---")
 
     def _row_up(self):
         v = self._row_spin.value()
-        if v > 0:
+        if v > self._row_spin.minimum():
             self._row_spin.setValue(v - 1)
 
     def _row_down(self):
@@ -1626,16 +1885,19 @@ class BeamlineSurveyDialog(QDialog):
         if v < self._row_spin.maximum():
             self._row_spin.setValue(v + 1)
 
+    # -- EPICS ------------------------------------------------------------------
+
     def _poll_epics(self):
         if not EPICS_AVAILABLE:
             return
-        try:
-            sx = epics.caget(PV_SX_RBV)
-            sy = epics.caget(PV_SY_RBV)
-            self._sx_rbv.setText(f"{sx:.2f}" if sx is not None else "---")
-            self._sy_rbv.setText(f"{sy:.2f}" if sy is not None else "---")
-        except Exception:
-            pass
+        for axis, name, lbl, tar in (("SX", PV_SX_RBV, self._sx_rbv, self._sx_tar),
+                                     ("SY", PV_SY_RBV, self._sy_rbv, self._sy_tar)):
+            val = self._monitored_value(name)
+            lbl.setText(f"{val:.2f}" if val is not None else "---")
+            self._set_jog_enabled(axis, val is not None)
+            if val is not None and not self._targets_seeded[axis]:
+                tar.setValue(val)      # Igor: SampleXTAR = SampleXRBV on open
+                self._targets_seeded[axis] = True
 
     def _show_epics_diagnostics(self):
         """Run a PV connectivity test and show results in a message box.
@@ -1655,109 +1917,129 @@ class BeamlineSurveyDialog(QDialog):
         QMessageBox.information(self, "EPICS Diagnostics", diag)
 
         self._status_lbl.setText("Ready")
-        if EPICS_AVAILABLE:
+        if EPICS_AVAILABLE and self.isVisible():
             self._epics_timer.start()
 
-    def _check_instrument_busy(self):
+    def _instrument_idle(self) -> bool:
+        """True only if dataColInProgress was read and is 0.
+
+        A value that cannot be read (no connection, timeout, error) means the
+        state cannot be verified, and the caller must not move anything.
+        """
         if not EPICS_AVAILABLE:
             return False
-        try:
-            busy = epics.caget(PV_DATA_COLLECTING)
-            if busy:
-                QMessageBox.warning(self, "Instrument busy",
-                                    "Instrument is collecting data - cannot move motors.")
-                return True
-        except Exception:
-            pass
-        return False
+        busy = _epics_read(PV_DATA_COLLECTING)
+        if busy is None:
+            msg = (f"Cannot read {PV_DATA_COLLECTING}: unable to verify that the "
+                   "instrument is idle. Nothing was moved.")
+            self._status_lbl.setText("Not moved: instrument state unknown")
+            QMessageBox.warning(self, "Instrument state unknown", msg)
+            return False
+        if busy:
+            self._status_lbl.setText("Not moved: instrument is collecting data")
+            QMessageBox.warning(self, "Instrument busy",
+                                "Instrument is collecting data - cannot move motors.")
+            return False
+        return True
 
-    def _move_motor(self, pv_val: str, value: float):
-        if self._check_instrument_busy():
-            return
-        try:
-            epics.caput(pv_val, value)
-        except Exception as e:
-            self._status_lbl.setText(f"EPICS error: {e}")
+    def _put_all(self, puts: list[tuple[str, float]], what: str) -> bool:
+        """Busy check once, then caput each (pv, value).  Reports the outcome."""
+        if not EPICS_AVAILABLE:
+            return False
+        if any(_finite_or_none(v) is None for _, v in puts):
+            self._status_lbl.setText(f"Not moved: invalid value for {what}")
+            return False
+        if not self._instrument_idle():
+            return False
+        failed = [pv for pv, v in puts if not _epics_write(pv, v)]
+        if failed:
+            self._status_lbl.setText(f"EPICS: {what} - write failed for {', '.join(failed)}")
+            return False
+        self._status_lbl.setText(f"Sent: {what}")
+        return True
 
     def _jog(self, axis: str, delta: float):
-        if axis == "SX":
-            new_val = self._sx_tar.value() + delta
-            self._sx_tar.setValue(new_val)
-            self._move_motor(PV_SX_VAL, new_val)
-        else:
-            new_val = self._sy_tar.value() + delta
-            self._sy_tar.setValue(new_val)
-            self._move_motor(PV_SY_VAL, new_val)
+        rbv_pv, val_pv, tar = ((PV_SX_RBV, PV_SX_VAL, self._sx_tar) if axis == "SX"
+                               else (PV_SY_RBV, PV_SY_VAL, self._sy_tar))
+        base = _epics_read(rbv_pv)
+        if base is None:
+            self._status_lbl.setText(f"Not moved: cannot read {axis} readback ({rbv_pv})")
+            return
+        new_val = base + delta
+        if self._put_all([(val_pv, new_val)], f"{axis} -> {new_val:.3f}"):
+            tar.setValue(new_val)
 
     def _drive_to_table(self):
-        row = self._row_spin.value()
-        if 0 <= row < len(self._ss.rows):
-            r = self._ss.rows[row]
+        rows = self._rows()
+        i = self._row_index()
+        if not 0 <= i < len(rows):
+            return
+        r = rows[i]
+        if not has_position(r):
+            self._status_lbl.setText(f"Not moved: row {i + 1} has no SX/SY")
+            return
+        if self._put_all([(PV_SX_VAL, r.sx), (PV_SY_VAL, r.sy)],
+                         f"row {i + 1} SX={r.sx:.3f} SY={r.sy:.3f}"):
             self._sx_tar.setValue(r.sx)
             self._sy_tar.setValue(r.sy)
-            self._move_motor(PV_SX_VAL, r.sx)
-            self._move_motor(PV_SY_VAL, r.sy)
 
     def _save_position(self):
         if not EPICS_AVAILABLE:
             return
-        try:
-            sx = epics.caget(PV_SX_RBV)
-            sy = epics.caget(PV_SY_RBV)
-            if sx is not None and sy is not None:
-                row = self._row_spin.value()
-                if 0 <= row < len(self._ss.rows):
-                    self._ss.rows[row].sx = float(sx)
-                    self._ss.rows[row].sy = float(sy)
-                    self._sx_tbl.setText(f"{sx:.3f}")
-                    self._sy_tbl.setText(f"{sy:.3f}")
-                    self._status_lbl.setText(f"Saved SX={sx:.3f} SY={sy:.3f} to row {row}")
-        except Exception as e:
-            self._status_lbl.setText(f"EPICS error: {e}")
+        sx = _epics_read(PV_SX_RBV)
+        sy = _epics_read(PV_SY_RBV) if sx is not None else None
+        if sx is None or sy is None:
+            self._status_lbl.setText("EPICS: cannot read SX/SY readback - nothing saved")
+            return
+        rows = self._rows()
+        i = self._row_index()
+        if not 0 <= i < len(rows):
+            return
+        sx, sy = round(sx, 3), round(sy, 3)     # Igor: IN2G_RoundDecimalPlaces(..., 3)
+        if self._rows_provider is None:
+            rows[i].sx, rows[i].sy = sx, sy     # standalone use: edit the set itself
+        self.positionSaved.emit(i, sx, sy)
+        self._sx_tbl.setText(f"{sx:.3f}")
+        self._sy_tbl.setText(f"{sy:.3f}")
+        self._status_lbl.setText(f"Saved SX={sx:.3f} SY={sy:.3f} to row {i + 1}")
 
     def _go_to_zero(self):
-        self._sx_tar.setValue(0.0)
-        self._sy_tar.setValue(0.0)
-        self._move_motor(PV_SX_VAL, 0.0)
-        self._move_motor(PV_SY_VAL, 0.0)
+        if self._put_all([(PV_SX_VAL, 0.0), (PV_SY_VAL, 0.0)], "SX=0 SY=0"):
+            self._sx_tar.setValue(0.0)
+            self._sy_tar.setValue(0.0)
 
     def _stop_motors(self):
-        # NOTE: deliberately NOT gated by _check_instrument_busy() — the
-        # emergency STOP must always be available, especially while the
-        # instrument is moving/collecting.
-        try:
-            epics.caput(PV_ALL_STOP, 1)
+        # NOTE: deliberately NOT gated by the busy check - the emergency STOP
+        # must always be available, especially while the instrument is moving.
+        if _epics_write(PV_ALL_STOP, 1):
             self._status_lbl.setText("STOP sent (allstop)")
-        except Exception as e:
-            self._status_lbl.setText(f"EPICS error: {e}")
+        else:
+            self._status_lbl.setText(f"EPICS: STOP FAILED - could not write {PV_ALL_STOP}")
 
     def _set_slits(self, mode: str):
-        if self._check_instrument_busy():
-            return
-        try:
-            if mode == "large":
-                epics.caput(PV_C1M8, 2.5)
-                epics.caput(PV_GSLIT1H, 2.8)
-                epics.caput(PV_C1M7, 1.2)
-                epics.caput(PV_GSLIT1V, 1.4)
-            elif mode == "usaxs":
-                sx = epics.caget(PV_USAXS_HSLIT)
-                sy = epics.caget(PV_USAXS_VSLIT)
-                if sx is None or sy is None:
-                    self._status_lbl.setText("EPICS: could not read USAXS slit setpoints")
+        """Slit presets, as in Igor IN3S_SurveyButtonProc.
+
+        Each preset writes the beam slits (c1:m8 = H, c1:m7 = V) and the guard
+        slits (GSlit1H, GSlit1V).  The USAXS and SAXS/WAXS presets take all
+        four sizes from the instrument's stored apertures; nothing is written
+        unless all four were read.
+        """
+        if mode == "large":
+            h, v, hg, vg = 2.5, 1.2, 2.8, 1.4
+        else:
+            src = ((PV_USAXS_HSLIT, PV_USAXS_VSLIT, PV_USAXS_HGSLIT, PV_USAXS_VGSLIT)
+                   if mode == "usaxs" else
+                   (PV_SAXS_HSLIT, PV_SAXS_VSLIT, PV_SAXS_HGSLIT, PV_SAXS_VGSLIT))
+            vals = []
+            for pv in src:               # stop at the first failure: no stacked timeouts
+                val = _epics_read(pv)
+                if val is None:
+                    self._status_lbl.setText(f"Slits not changed: cannot read {pv}")
                     return
-                epics.caput(PV_C1M8, sx)
-                epics.caput(PV_C1M7, sy)
-            elif mode == "saxswaxs":
-                sx = epics.caget(PV_SAXS_HSLIT)
-                sy = epics.caget(PV_SAXS_VSLIT)
-                if sx is None or sy is None:
-                    self._status_lbl.setText("EPICS: could not read SAXS slit setpoints")
-                    return
-                epics.caput(PV_C1M8, sx)
-                epics.caput(PV_C1M7, sy)
-        except Exception as e:
-            self._status_lbl.setText(f"EPICS error: {e}")
+                vals.append(val)
+            h, v, hg, vg = vals
+        self._put_all([(PV_C1M8, h), (PV_GSLIT1H, hg), (PV_C1M7, v), (PV_GSLIT1V, vg)],
+                      f"{mode} slits H={h:.3f} V={v:.3f}, guard H={hg:.3f} V={vg:.3f}")
 
 
 # ---------------------------------------------------------------------------
@@ -1782,6 +2064,7 @@ class SamplePlateSetupWindow(QMainWindow):
         self._waxs_time = WAXS_SCAN_TIME_DEFAULT
         self._settings_hdf5_path: str | None = None
         self._hdf5_dirty: bool = False
+        self._survey_dlg: BeamlineSurveyDialog | None = None
         self._settings = QSettings("USAXS", "MatildaSamplePlates")
         self._last_export_dir: str = self._settings.value("last_export_dir", "") or ""
 
@@ -1812,8 +2095,10 @@ class SamplePlateSetupWindow(QMainWindow):
         self._saxs_all.setChecked(True)
         self._waxs_all = QCheckBox("WAXS all")
         self._waxs_all.setChecked(True)
-        for cb in (self._usaxs_all, self._saxs_all, self._waxs_all):
-            cb.stateChanged.connect(self._on_global_check)
+        for cb, col in ((self._usaxs_all, COL_USAXS), (self._saxs_all, COL_SAXS),
+                        (self._waxs_all, COL_WAXS)):
+            # Each box acts on its own column only.
+            cb.toggled.connect(lambda checked, c=col: self._on_global_check(c, checked))
             toolbar.addWidget(cb)
 
         toolbar.addStretch()
@@ -1946,6 +2231,10 @@ class SamplePlateSetupWindow(QMainWindow):
         self._default_thick.setRange(0, 20)
         self._default_thick.setValue(DEFAULT_THICKNESS)
         self._default_thick.setSuffix(" mm")
+        self._default_thick.setToolTip("Thickness for new rows, and written to the command\n"
+                                       "file for rows whose thickness is empty or 0.")
+        self._default_thick.valueChanged.connect(
+            lambda v: setattr(self._table, "default_thickness", v))
         scan_form.addRow("Default sample thickness:", self._default_thick)
         tab2_lay.addWidget(scan_grp)
 
@@ -2048,6 +2337,7 @@ class SamplePlateSetupWindow(QMainWindow):
                      self._usaxs_retune_spin, self._swaxs_retune_spin):
             spin.valueChanged.connect(self._mark_settings_dirty)
         self._retune_every_n_spin.valueChanged.connect(self._mark_settings_dirty)
+        self._default_thick.valueChanged.connect(self._mark_settings_dirty)
         self._hook_enabled.stateChanged.connect(self._mark_settings_dirty)
         for chk, dsx_s, dsy_s, suf_e in self._hook_rows:
             chk.stateChanged.connect(self._mark_settings_dirty)
@@ -2135,16 +2425,40 @@ class SamplePlateSetupWindow(QMainWindow):
         self._current_set.name = text
         self._unsaved = True
 
-    def _on_global_check(self):
-        self._current_set.usaxs_all = self._usaxs_all.isChecked()
-        self._current_set.saxs_all = self._saxs_all.isChecked()
-        self._current_set.waxs_all = self._waxs_all.isChecked()
-        self._table.set_column_checked(COL_USAXS, self._usaxs_all.isChecked())
-        self._table.set_column_checked(COL_SAXS, self._saxs_all.isChecked())
-        self._table.set_column_checked(COL_WAXS, self._waxs_all.isChecked())
-        self._table.setColumnHidden(COL_USAXS, self._usaxs_all.isChecked())
-        self._table.setColumnHidden(COL_SAXS, self._saxs_all.isChecked())
-        self._table.setColumnHidden(COL_WAXS, self._waxs_all.isChecked())
+    def _on_global_check(self, col: int, checked: bool):
+        """A "... all" box was toggled by the user: set that column only (as Igor)."""
+        self._sync_flags_to_set(self._current_set)
+        self._table.set_column_checked(col, checked)
+        self._table.setColumnHidden(col, checked)
+        self._update_runtime()
+
+    def _sync_flags_to_set(self, ss: SampleSet):
+        """Copy the three "... all" checkbox states into *ss*."""
+        ss.usaxs_all = self._usaxs_all.isChecked()
+        ss.saxs_all = self._saxs_all.isChecked()
+        ss.waxs_all = self._waxs_all.isChecked()
+
+    def _set_global_checks(self, usaxs: bool, saxs: bool, waxs: bool):
+        """Show loaded "... all" flags without touching the per-row boxes.
+
+        Signals are blocked: a toggle handler would rewrite the column and
+        copy the stale table into the set being loaded (review P5).
+        """
+        for cb, val, col in ((self._usaxs_all, usaxs, COL_USAXS),
+                             (self._saxs_all, saxs, COL_SAXS),
+                             (self._waxs_all, waxs, COL_WAXS)):
+            cb.blockSignals(True)
+            cb.setChecked(bool(val))
+            cb.blockSignals(False)
+            self._table.setColumnHidden(col, bool(val))
+
+    def _show_set(self, ss: SampleSet):
+        """Make *ss* the current set and display it (name, flags, table, plate)."""
+        self._current_set = ss
+        self._set_name_edit.setText(ss.name)
+        self._set_global_checks(ss.usaxs_all, ss.saxs_all, ss.waxs_all)
+        self._table.load_from_sample_set(ss)
+        self._canvas.update_markers(ss.rows)
         self._update_runtime()
 
     def _on_table_changed(self):
@@ -2180,7 +2494,7 @@ class SamplePlateSetupWindow(QMainWindow):
             n = dlg.total()
             rows = []
             for i, (cx, cy) in enumerate(centers):
-                rows.append(SampleRow(name="", sx=cx, sy=cy))
+                rows.append(SampleRow(name="", sx=cx, sy=cy, thickness=self._default_thick.value()))
         elif plate_name == "AgBehenateLaB6":
             rows = [SampleRow(name="AgBehenateLaB6", sx=20.0, sy=20.0, usaxs=False)]
         elif defn is not None:
@@ -2188,13 +2502,21 @@ class SamplePlateSetupWindow(QMainWindow):
             rows = []
             for i in range(min(n, len(centers))):
                 cx, cy = centers[i]
-                rows.append(SampleRow(name="", sx=cx, sy=cy))
+                rows.append(SampleRow(name="", sx=cx, sy=cy, thickness=self._default_thick.value()))
             while len(rows) < n:
-                rows.append(SampleRow())
+                rows.append(SampleRow(thickness=self._default_thick.value()))
         else:
-            rows = [SampleRow() for _ in range(n)]
+            rows = [SampleRow(thickness=self._default_thick.value()) for _ in range(n)]
 
         self._current_set = SampleSet(name=self._set_name_edit.text(), rows=rows)
+        self._sync_flags_to_set(self._current_set)
+        # A column whose "... all" box is unticked starts empty, as after
+        # unticking it; the user then ticks the rows wanted.
+        ss = self._current_set
+        for r in ss.rows:
+            r.usaxs = r.usaxs and ss.usaxs_all
+            r.saxs = r.saxs and ss.saxs_all
+            r.waxs = r.waxs and ss.waxs_all
         self._table.load_from_sample_set(self._current_set)
         self._canvas.set_plate(plate_name)
         self._canvas.update_markers(self._current_set.rows)
@@ -2209,35 +2531,150 @@ class SamplePlateSetupWindow(QMainWindow):
         self._status_lbl.setText(f"Added {n} new lines")
 
     def _on_plate_clicked(self, sx: float, sy: float):
-        row = self._table.currentRow()
-        self._table.set_position_for_current_row(sx, sy)
-        self._status_lbl.setText(f"Set row {row}: SX={sx:.3f} SY={sy:.3f}")
+        row = self._table.selected_row()
+        if row is None:
+            # Never fall back to "the last row": that silently overwrote it.
+            self._status_lbl.setText("Select a table row first, then click the plate.")
+            return
+        self._table.set_position_for_row(row, sx, sy)
+        self._status_lbl.setText(f"Set row {row + 1}: SX={sx:.3f} SY={sy:.3f}")
         self._canvas.update_markers(self._table.get_sample_set(), row)
 
     def _on_save_set(self):
         """Save current set into in-memory store (and to HDF5 if file is open)."""
-        name = self._set_name_edit.text().strip()
-        if not name:
+        if not self._set_name_edit.text().strip():
             QMessageBox.warning(self, "Name required", "Please enter a set name.")
             return
+        name = self._store_current_set()
+        if name is None:
+            return
+        if self._hdf5_path and not self._write_state(self._hdf5_path):
+            return
+        self._status_lbl.setText(f"Saved set '{name}'")
+        self._unsaved = False
+
+    def _store_current_set(self) -> str | None:
+        """Copy the table and flags into the current set and store it under its name.
+
+        Returns the name used, or None (with a warning) if the name cannot be
+        an HDF5 group name.
+        """
+        name = self._set_name_edit.text().strip() or "MySamples"
+        if "/" in name or name in (".", ".."):
+            QMessageBox.warning(self, "Invalid set name",
+                                f"The set name {name!r} cannot be saved: it must not "
+                                "contain '/'. Please rename the set.")
+            return None
         self._current_set.name = name
         self._current_set.rows = self._table.get_sample_set()
-        self._current_set.usaxs_all = self._usaxs_all.isChecked()
-        self._current_set.saxs_all = self._saxs_all.isChecked()
-        self._current_set.waxs_all = self._waxs_all.isChecked()
+        self._sync_flags_to_set(self._current_set)
         self._saved_sets[name] = self._current_set.copy()
         self._multi_export.set_saved_sets(list(self._saved_sets.keys()))
-        if self._hdf5_path:
+        return name
+
+    def _timing_dict(self) -> dict:
+        return {
+            "usaxs_time": self._usaxs_time_spin.value(),
+            "saxs_time": self._saxs_time_spin.value(),
+            "waxs_time": self._waxs_time_spin.value(),
+            "usaxs_overhead": self._usaxs_overhead_spin.value(),
+            "saxs_overhead": self._saxs_overhead_spin.value(),
+            "waxs_overhead": self._waxs_overhead_spin.value(),
+            "move_speed": self._move_speed_spin.value(),
+            "geom_switch": self._geom_switch_spin.value(),
+            "retune_interval": self._retune_interval_spin.value(),
+            "retune_every_n": self._retune_every_n_spin.value(),
+            "usaxs_retune_time": self._usaxs_retune_spin.value(),
+            "swaxs_retune_time": self._swaxs_retune_spin.value(),
+            "default_thickness": self._default_thick.value(),
+        }
+
+    def _hook_dict(self) -> dict:
+        return {
+            "enabled": self._hook_enabled.isChecked(),
+            "rows": [
+                (chk.isChecked(), dsx_s.value(), dsy_s.value(), suf_e.text())
+                for chk, dsx_s, dsy_s, suf_e in self._hook_rows
+            ],
+        }
+
+    def _write_state(self, path: str) -> bool:
+        """Write the full tool state (sets, export controls, timing, hook) to *path*.
+
+        Every save path writes timing and hook, so no save strips them from a
+        file.  Shows an error dialog and returns False on failure.
+        """
+        try:
             save_state_to_hdf5(
-                self._hdf5_path,
+                path,
                 self._saved_sets,
                 current_set=self._current_set,
                 export_order=self._order_combo.currentText(),
                 cmd_filename=self._cmd_fname.text().strip() or DEFAULT_CMD_FILENAME,
                 export_list_mode=self._export_list.isChecked(),
+                timing=self._timing_dict(),
+                hook=self._hook_dict(),
             )
-        self._status_lbl.setText(f"Saved set '{name}'")
-        self._unsaved = False
+        except Exception as exc:
+            QMessageBox.critical(self, "Save failed", f"Could not save\n{path}\n\n{exc}")
+            return False
+        return True
+
+    def _read_state(self, path: str) -> dict | None:
+        """load_state_from_hdf5 with an error dialog instead of a traceback."""
+        try:
+            return load_state_from_hdf5(path)
+        except Exception as exc:
+            QMessageBox.critical(self, "Load failed",
+                                 f"Could not read\n{path}\n\n{type(exc).__name__}: {exc}")
+            return None
+
+    def _apply_state(self, state: dict):
+        """Show a loaded tool state: sets, export controls, current set, timing, hook."""
+        self._saved_sets = state["saved_sets"]
+        self._multi_export.set_saved_sets(list(self._saved_sets.keys()))
+        idx = self._order_combo.findText(str(state["export_order"]))
+        if idx >= 0:
+            self._order_combo.setCurrentIndex(idx)
+        self._cmd_fname.setText(str(state["cmd_filename"]))
+        if state["export_list_mode"]:
+            self._export_list.setChecked(True)
+        else:
+            self._export_current.setChecked(True)
+        # Prefer the saved current_set, fall back to the first saved set.
+        cur = state["current_set"]
+        if cur is None and self._saved_sets:
+            cur = next(iter(self._saved_sets.values())).copy()
+        if cur is not None:
+            self._show_set(cur)
+        t = state.get("timing")
+        if t:
+            for key, spin in (("usaxs_time", self._usaxs_time_spin),
+                              ("saxs_time", self._saxs_time_spin),
+                              ("waxs_time", self._waxs_time_spin),
+                              ("usaxs_overhead", self._usaxs_overhead_spin),
+                              ("saxs_overhead", self._saxs_overhead_spin),
+                              ("waxs_overhead", self._waxs_overhead_spin),
+                              ("move_speed", self._move_speed_spin),
+                              ("geom_switch", self._geom_switch_spin),
+                              ("retune_interval", self._retune_interval_spin),
+                              ("usaxs_retune_time", self._usaxs_retune_spin),
+                              ("swaxs_retune_time", self._swaxs_retune_spin),
+                              ("default_thickness", self._default_thick)):
+                if key in t:
+                    spin.setValue(float(t[key]))
+            if "retune_every_n" in t:
+                self._retune_every_n_spin.setValue(int(t["retune_every_n"]))
+        h = state.get("hook")
+        if h:
+            self._hook_enabled.setChecked(bool(h.get("enabled", False)))
+            for i, (chk, dsx_s, dsy_s, suf_e) in enumerate(self._hook_rows):
+                if i < len(h.get("rows", [])):
+                    en, dsx, dsy, suffix = h["rows"][i]
+                    chk.setChecked(bool(en))
+                    dsx_s.setValue(float(dsx))
+                    dsy_s.setValue(float(dsy))
+                    suf_e.setText(str(suffix))
 
     def _on_load_set(self):
         names = list(self._saved_sets.keys())
@@ -2255,11 +2692,7 @@ class SamplePlateSetupWindow(QMainWindow):
                 )
                 if reply != QMessageBox.StandardButton.Yes:
                     return
-            self._current_set = self._saved_sets[name].copy()
-            self._set_name_edit.setText(self._current_set.name)
-            self._table.load_from_sample_set(self._current_set)
-            self._canvas.update_markers(self._current_set.rows)
-            self._update_runtime()
+            self._show_set(self._saved_sets[name].copy())
             self._status_lbl.setText(f"Loaded set '{name}'")
             self._unsaved = False
 
@@ -2273,6 +2706,7 @@ class SamplePlateSetupWindow(QMainWindow):
             return [self._saved_sets[n] for n in names if n in self._saved_sets]
         else:
             self._current_set.rows = self._table.get_sample_set()
+            self._sync_flags_to_set(self._current_set)
             return [self._current_set]
 
     def _validate_and_sanitize_for_export(self, sets: list[SampleSet]) -> bool:
@@ -2311,21 +2745,48 @@ class SamplePlateSetupWindow(QMainWindow):
             self._table.load_from_sample_set(self._current_set)
         return True
 
-    def _on_preview(self):
-        sets = self._collect_sets_for_export()
-        if not sets:
-            return
-        if not self._validate_and_sanitize_for_export(sets):
-            return
-        warn = check_for_blanks(sets[0])
-        if warn:
-            self._status_lbl.setText(warn)
-        content = generate_command_file(
+    def _command_text(self, sets: list[SampleSet], include_header: bool = True) -> str:
+        """Command-file text for *sets* with the current export options."""
+        return generate_command_file(
             sets,
             export_order=self._order_combo.currentText(),
-            include_header=True,
+            include_header=include_header,
             hook_offsets=self._get_hook_offsets(),
+            default_thickness=self._default_thick.value(),
         )
+
+    def _sets_ready_for_export(self) -> list[SampleSet]:
+        """Collect, sanitise and blank-check the sets to export ([] = abort)."""
+        sets = self._collect_sets_for_export()
+        if not sets or not self._validate_and_sanitize_for_export(sets):
+            return []
+        warn = check_for_blanks(sets)
+        if warn:
+            self._status_lbl.setText(warn)
+        return sets
+
+    def _write_text_file(self, path: str, content: str, append: bool = False) -> bool:
+        try:
+            if append:
+                existing = ""
+                if os.path.exists(path):
+                    with open(path, "r", encoding="utf-8") as f:
+                        existing = f.read()
+                content = existing + "\n\n###  Appended commands\n\n" + content
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(content)
+        except OSError as exc:
+            QMessageBox.critical(self, "Export failed", f"Could not write\n{path}\n\n{exc}")
+            return False
+        self._last_export_dir = os.path.dirname(path)
+        self._settings.setValue("last_export_dir", self._last_export_dir)
+        return True
+
+    def _on_preview(self):
+        sets = self._sets_ready_for_export()
+        if not sets:
+            return
+        content = self._command_text(sets)
         dlg = QDialog(self)
         dlg.setWindowTitle("Command File Preview")
         dlg.resize(700, 500)
@@ -2349,104 +2810,61 @@ class SamplePlateSetupWindow(QMainWindow):
         return result
 
     def _on_export(self):
-        sets = self._collect_sets_for_export()
+        sets = self._sets_ready_for_export()
         if not sets:
             return
-        if not self._validate_and_sanitize_for_export(sets):
-            return
-        warn = check_for_blanks(sets[0])
-        if warn:
-            self._status_lbl.setText(warn)
-        content = generate_command_file(
-            sets,
-            export_order=self._order_combo.currentText(),
-            include_header=True,
-            hook_offsets=self._get_hook_offsets(),
-        )
+        content = self._command_text(sets)
         init_path = os.path.join(self._last_export_dir, DEFAULT_CMD_FILENAME)
         path, _ = QFileDialog.getSaveFileName(
             self, "Export command file", init_path,
             "Command files (*.mac);;All files (*)")
-        if not path:
-            return
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(content)
-        self._last_export_dir = os.path.dirname(path)
-        self._settings.setValue("last_export_dir", self._last_export_dir)
-        self._status_lbl.setText(f"Exported command file: {path}")
+        if path and self._write_text_file(path, content):
+            self._status_lbl.setText(f"Exported command file: {path}")
 
     def _on_export_named(self):
-        sets = self._collect_sets_for_export()
+        sets = self._sets_ready_for_export()
         if not sets:
             return
-        if not self._validate_and_sanitize_for_export(sets):
-            return
-        warn = check_for_blanks(sets[0])
-        if warn:
-            self._status_lbl.setText(warn)
-        content = generate_command_file(
-            sets,
-            export_order=self._order_combo.currentText(),
-            include_header=True,
-            hook_offsets=self._get_hook_offsets(),
-        )
+        content = self._command_text(sets)
         fname = self._cmd_fname.text().strip() or DEFAULT_CMD_FILENAME
         init_dir = self._last_export_dir or ""
         path, _ = QFileDialog.getSaveFileName(
             self, "Save command file", os.path.join(init_dir, fname),
             "Command files (*.mac);;All files (*)")
-        if path:
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(content)
-            self._last_export_dir = os.path.dirname(path)
-            self._settings.setValue("last_export_dir", self._last_export_dir)
+        if path and self._write_text_file(path, content):
             self._status_lbl.setText(f"Exported: {path}")
 
     def _on_export_append(self):
-        sets = self._collect_sets_for_export()
+        sets = self._sets_ready_for_export()
         if not sets:
             return
-        if not self._validate_and_sanitize_for_export(sets):
-            return
-        content_new = generate_command_file(
-            sets,
-            export_order=self._order_combo.currentText(),
-            include_header=False,
-            hook_offsets=self._get_hook_offsets(),
-        )
+        content_new = self._command_text(sets, include_header=False)
         fname = self._cmd_fname.text().strip() or DEFAULT_CMD_FILENAME
         init_dir = self._last_export_dir or ""
         path, _ = QFileDialog.getSaveFileName(
             self, "Append to command file", os.path.join(init_dir, fname),
             "Command files (*.mac);;All files (*)")
-        if path:
-            existing = ""
-            if os.path.exists(path):
-                with open(path, "r", encoding="utf-8") as f:
-                    existing = f.read()
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(existing)
-                f.write("\n\n###  Appended commands\n\n")
-                f.write(content_new)
-            self._last_export_dir = os.path.dirname(path)
-            self._settings.setValue("last_export_dir", self._last_export_dir)
+        if path and self._write_text_file(path, content_new, append=True):
             self._status_lbl.setText(f"Appended to: {path}")
 
     def _on_beamline_survey(self):
-        self._current_set.rows = self._table.get_sample_set()
-        dlg = BeamlineSurveyDialog(self._current_set, self)
-        # "Save current position to table" in the dialog modifies
-        # self._current_set.rows in place.  Reload the table when the dialog
-        # closes — otherwise the next export/save would overwrite the surveyed
-        # positions with the stale table contents (silent data loss).
-        dlg.finished.connect(lambda _result=0: self._after_survey_closed())
-        dlg.show()
+        # One dialog per window; it reads the live table and writes surveyed
+        # positions straight into the table cells (the table is the single
+        # source of truth, so later edits cannot overwrite them).
+        if self._survey_dlg is None:
+            self._current_set.rows = self._table.get_sample_set()
+            self._survey_dlg = BeamlineSurveyDialog(
+                self._current_set, self, rows_provider=self._table.get_sample_set)
+            self._survey_dlg.positionSaved.connect(self._on_survey_position_saved)
+        self._survey_dlg.refresh_rows()
+        self._survey_dlg.show()
+        self._survey_dlg.raise_()
+        self._survey_dlg.activateWindow()
 
-    def _after_survey_closed(self):
-        """Sync UI with positions saved during a beamline survey."""
-        self._table.load_from_sample_set(self._current_set)
-        self._canvas.update_markers(self._current_set.rows)
-        self._update_runtime()
+    def _on_survey_position_saved(self, row: int, sx: float, sy: float):
+        """Beamline Survey saved the motor position of *row* (0-based)."""
+        self._table.set_position_for_row(row, sx, sy)
+        self._status_lbl.setText(f"Survey: row {row + 1} set to SX={sx:.3f} SY={sy:.3f}")
 
     # -- File menu actions --
 
@@ -2460,6 +2878,7 @@ class SamplePlateSetupWindow(QMainWindow):
             if reply != QMessageBox.StandardButton.Yes:
                 return
         self._current_set = SampleSet()
+        self._sync_flags_to_set(self._current_set)
         self._table.load_from_sample_set(self._current_set)
         self._canvas.update_markers([])
         self._update_runtime()
@@ -2470,68 +2889,40 @@ class SamplePlateSetupWindow(QMainWindow):
             self, "Open HDF5 file", "", "HDF5 files (*.h5 *.hdf5);;All files (*)")
         if not path:
             return
-        state = load_state_from_hdf5(path)
+        state = self._read_state(path)
+        if state is None:
+            return
+        settings_dirty = self._hdf5_dirty      # this is not the settings file
+        self._apply_state(state)
+        self._hdf5_dirty = settings_dirty
+        self._update_settings_label()
         self._hdf5_path = path
-        self._saved_sets = state["saved_sets"]
-        self._multi_export.set_saved_sets(list(self._saved_sets.keys()))
-        # Restore export controls
-        order = state["export_order"]
-        idx = self._order_combo.findText(order)
-        if idx >= 0:
-            self._order_combo.setCurrentIndex(idx)
-        self._cmd_fname.setText(state["cmd_filename"])
-        if state["export_list_mode"]:
-            self._export_list.setChecked(True)
-        else:
-            self._export_current.setChecked(True)
-        # Restore current set (prefer saved current_set, fall back to first saved set)
-        cur = state["current_set"]
-        if cur is None and self._saved_sets:
-            cur = next(iter(self._saved_sets.values())).copy()
-        if cur is not None:
-            self._current_set = cur
-            self._set_name_edit.setText(self._current_set.name)
-            self._usaxs_all.setChecked(self._current_set.usaxs_all)
-            self._saxs_all.setChecked(self._current_set.saxs_all)
-            self._waxs_all.setChecked(self._current_set.waxs_all)
-            self._table.load_from_sample_set(self._current_set)
-            self._canvas.update_markers(self._current_set.rows)
-            self._update_runtime()
         self._status_lbl.setText(
             f"Loaded {len(self._saved_sets)} set(s) from {os.path.basename(path)}")
         self._unsaved = False
-        self._table.setColumnHidden(COL_USAXS, self._usaxs_all.isChecked())
-        self._table.setColumnHidden(COL_SAXS, self._saxs_all.isChecked())
-        self._table.setColumnHidden(COL_WAXS, self._waxs_all.isChecked())
 
     def _on_save_hdf5(self):
         if self._hdf5_path is None:
             self._on_save_hdf5_as()
             return
-        name = self._set_name_edit.text().strip() or "MySamples"
-        self._current_set.rows = self._table.get_sample_set()
-        self._current_set.usaxs_all = self._usaxs_all.isChecked()
-        self._current_set.saxs_all = self._saxs_all.isChecked()
-        self._current_set.waxs_all = self._waxs_all.isChecked()
-        self._saved_sets[name] = self._current_set.copy()
-        save_state_to_hdf5(
-            self._hdf5_path,
-            self._saved_sets,
-            current_set=self._current_set,
-            export_order=self._order_combo.currentText(),
-            cmd_filename=self._cmd_fname.text().strip() or DEFAULT_CMD_FILENAME,
-            export_list_mode=self._export_list.isChecked(),
-        )
-        self._status_lbl.setText(f"Saved to {self._hdf5_path}")
-        self._unsaved = False
+        if self._store_current_set() is None:
+            return
+        if self._write_state(self._hdf5_path):
+            self._status_lbl.setText(f"Saved to {self._hdf5_path}")
+            self._unsaved = False
 
     def _on_save_hdf5_as(self):
         path, _ = QFileDialog.getSaveFileName(
             self, "Save HDF5 file", "sample_positions.h5",
             "HDF5 files (*.h5 *.hdf5);;All files (*)")
-        if path:
+        if not path:
+            return
+        if self._store_current_set() is None:
+            return
+        if self._write_state(path):
             self._hdf5_path = path
-            self._on_save_hdf5()
+            self._status_lbl.setText(f"Saved to {path}")
+            self._unsaved = False
 
     def _on_import_cmdfile(self):
         path, _ = QFileDialog.getOpenFileName(
@@ -2559,12 +2950,9 @@ class SamplePlateSetupWindow(QMainWindow):
             QMessageBox.critical(self, "Import error", str(e))
             return
         if rows:
-            self._current_set = SampleSet(
-                name=os.path.splitext(os.path.basename(path))[0], rows=rows)
-            self._set_name_edit.setText(self._current_set.name)
-            self._table.load_from_sample_set(self._current_set)
-            self._canvas.update_markers(self._current_set.rows)
-            self._update_runtime()
+            new_set = SampleSet(name=os.path.splitext(os.path.basename(path))[0], rows=rows)
+            self._sync_flags_to_set(new_set)
+            self._show_set(new_set)
             self._status_lbl.setText(f"Imported {len(rows)} rows from {os.path.basename(path)}")
 
     def _on_about(self):
@@ -2615,9 +3003,7 @@ class SamplePlateSetupWindow(QMainWindow):
         self._canvas.update_markers([])
         self._multi_export.set_saved_sets([])
         self._set_name_edit.setText("MySamples")
-        self._usaxs_all.setChecked(True)
-        self._saxs_all.setChecked(True)
-        self._waxs_all.setChecked(True)
+        self._set_global_checks(True, True, True)
         self._order_combo.setCurrentIndex(0)
         self._cmd_fname.setText(DEFAULT_CMD_FILENAME)
         self._export_current.setChecked(True)
@@ -2635,43 +3021,10 @@ class SamplePlateSetupWindow(QMainWindow):
             "HDF5 files (*.hdf5 *.h5);;All files (*)")
         if not path:
             return
-        self._current_set.rows = self._table.get_sample_set()
-        self._current_set.usaxs_all = self._usaxs_all.isChecked()
-        self._current_set.saxs_all = self._saxs_all.isChecked()
-        self._current_set.waxs_all = self._waxs_all.isChecked()
-        self._saved_sets[self._current_set.name] = self._current_set.copy()
-        timing = {
-            "usaxs_time": self._usaxs_time_spin.value(),
-            "saxs_time": self._saxs_time_spin.value(),
-            "waxs_time": self._waxs_time_spin.value(),
-            "usaxs_overhead": self._usaxs_overhead_spin.value(),
-            "saxs_overhead": self._saxs_overhead_spin.value(),
-            "waxs_overhead": self._waxs_overhead_spin.value(),
-            "move_speed": self._move_speed_spin.value(),
-            "geom_switch": self._geom_switch_spin.value(),
-            "retune_interval": self._retune_interval_spin.value(),
-            "retune_every_n": self._retune_every_n_spin.value(),
-            "usaxs_retune_time": self._usaxs_retune_spin.value(),
-            "swaxs_retune_time": self._swaxs_retune_spin.value(),
-            "default_thickness": self._default_thick.value(),
-        }
-        hook = {
-            "enabled": self._hook_enabled.isChecked(),
-            "rows": [
-                (chk.isChecked(), dsx_s.value(), dsy_s.value(), suf_e.text())
-                for chk, dsx_s, dsy_s, suf_e in self._hook_rows
-            ],
-        }
-        save_state_to_hdf5(
-            path,
-            self._saved_sets,
-            current_set=self._current_set,
-            export_order=self._order_combo.currentText(),
-            cmd_filename=self._cmd_fname.text().strip() or DEFAULT_CMD_FILENAME,
-            export_list_mode=self._export_list.isChecked(),
-            timing=timing,
-            hook=hook,
-        )
+        if self._store_current_set() is None:
+            return
+        if not self._write_state(path):
+            return
         self._settings_hdf5_path = path
         self._hdf5_dirty = False
         self._update_settings_label()
@@ -2684,57 +3037,10 @@ class SamplePlateSetupWindow(QMainWindow):
             "HDF5 files (*.hdf5 *.h5);;All files (*)")
         if not path:
             return
-        state = load_state_from_hdf5(path)
-        self._saved_sets = state["saved_sets"]
-        self._multi_export.set_saved_sets(list(self._saved_sets.keys()))
-        order = state["export_order"]
-        idx = self._order_combo.findText(order)
-        if idx >= 0:
-            self._order_combo.setCurrentIndex(idx)
-        self._cmd_fname.setText(state["cmd_filename"])
-        if state["export_list_mode"]:
-            self._export_list.setChecked(True)
-        else:
-            self._export_current.setChecked(True)
-        cur = state["current_set"]
-        if cur is None and self._saved_sets:
-            cur = next(iter(self._saved_sets.values())).copy()
-        if cur is not None:
-            self._current_set = cur
-            self._set_name_edit.setText(self._current_set.name)
-            self._usaxs_all.setChecked(self._current_set.usaxs_all)
-            self._saxs_all.setChecked(self._current_set.saxs_all)
-            self._waxs_all.setChecked(self._current_set.waxs_all)
-            self._table.load_from_sample_set(self._current_set)
-            self._canvas.update_markers(self._current_set.rows)
-            self._update_runtime()
-        # Restore timing constants
-        t = state.get("timing")
-        if t:
-            if "usaxs_time" in t: self._usaxs_time_spin.setValue(float(t["usaxs_time"]))
-            if "saxs_time" in t: self._saxs_time_spin.setValue(float(t["saxs_time"]))
-            if "waxs_time" in t: self._waxs_time_spin.setValue(float(t["waxs_time"]))
-            if "usaxs_overhead" in t: self._usaxs_overhead_spin.setValue(float(t["usaxs_overhead"]))
-            if "saxs_overhead" in t: self._saxs_overhead_spin.setValue(float(t["saxs_overhead"]))
-            if "waxs_overhead" in t: self._waxs_overhead_spin.setValue(float(t["waxs_overhead"]))
-            if "move_speed" in t: self._move_speed_spin.setValue(float(t["move_speed"]))
-            if "geom_switch" in t: self._geom_switch_spin.setValue(float(t["geom_switch"]))
-            if "retune_interval" in t: self._retune_interval_spin.setValue(float(t["retune_interval"]))
-            if "retune_every_n" in t: self._retune_every_n_spin.setValue(int(t["retune_every_n"]))
-            if "usaxs_retune_time" in t: self._usaxs_retune_spin.setValue(float(t["usaxs_retune_time"]))
-            if "swaxs_retune_time" in t: self._swaxs_retune_spin.setValue(float(t["swaxs_retune_time"]))
-            if "default_thickness" in t: self._default_thick.setValue(float(t["default_thickness"]))
-        # Restore hook function settings
-        h = state.get("hook")
-        if h:
-            self._hook_enabled.setChecked(bool(h.get("enabled", False)))
-            for i, (chk, dsx_s, dsy_s, suf_e) in enumerate(self._hook_rows):
-                if i < len(h.get("rows", [])):
-                    en, dsx, dsy, suffix = h["rows"][i]
-                    chk.setChecked(bool(en))
-                    dsx_s.setValue(float(dsx))
-                    dsy_s.setValue(float(dsy))
-                    suf_e.setText(str(suffix))
+        state = self._read_state(path)
+        if state is None:
+            return
+        self._apply_state(state)
         self._settings_hdf5_path = path
         self._hdf5_dirty = False
         self._update_settings_label()
@@ -2742,6 +3048,9 @@ class SamplePlateSetupWindow(QMainWindow):
 
     def _update_runtime(self):
         self._current_set.rows = self._table.get_sample_set()
+        self._sync_flags_to_set(self._current_set)
+        if self._survey_dlg is not None:          # keep the survey's row labels current
+            self._survey_dlg.refresh_rows()
         n_u, n_s, n_w, t_min = estimate_run_time(
             self._current_set,
             self._usaxs_time_spin.value(),

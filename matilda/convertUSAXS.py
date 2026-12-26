@@ -183,6 +183,8 @@ def processStepscan(path, filename, blankPath=None, blankFilename=None, recalcul
                 Sample["CalibratedData"] = empty_calibrated_data()
         # Ensure all changes are written and close the HDF5 file
         hdf_file.flush()
+    # Uncalibrated result: still say who reduced it and why (M8).
+    Sample.setdefault("provenance", dict(provenance_extra or {}))
     # The 'with' statement will automatically close the file when the block ends
     saveNXcanSAS(Sample,path, filename)
     return Sample
@@ -241,10 +243,13 @@ def createUPDGainsAndBkgErrArrays(Sample):
                 "UPD_bkgErr": range_indexed_array(Sample["RawData"].get("RangeIndex"),
                                                   Sample["RawData"].get("Bkg_err_map") or {},
                                                   n_points)}
-    # Create UPD_gains and UPD_bkgErr arrays based on the AmpGain values
-    AmpGain = Sample["RawData"]["AmpGain"]
-    Bkg_map = Sample["RawData"]["Bkg_map"]
-    TimePerPoint = Sample["RawData"]["TimeInSec"]
+    # Create UPD_gains and UPD_bkgErr arrays based on the AmpGain values.
+    # Same one-point shift as the intensity (_CorrectUPDGainsStepScaler), so
+    # error and intensity use the same gain at every point.
+    AmpGain = _shiftAmpGain(Sample["RawData"]["AmpGain"])
+    # Background error in counts/s; the dwell-time factor is applied once, in
+    # _calculatePDErrorStepScaler (MeasTime*UPD_bkgErr), as Igor and the fly scan do.
+    Bkg_err_map = Sample["RawData"].get("Bkg_err_map") or {}
     UPD_gains = np.zeros_like(AmpGain, dtype=float)
     UPD_bkgErr = np.zeros_like(AmpGain, dtype=float)
 
@@ -261,7 +266,7 @@ def createUPDGainsAndBkgErrArrays(Sample):
                 UPD_gains[i] = gval
                 break
         if matched_key is not None:
-            UPD_bkgErr[i] = Bkg_map[matched_key] * TimePerPoint[i]
+            UPD_bkgErr[i] = Bkg_err_map.get(matched_key, 0.0)
         else:
             unknown_gains.add(float(gain))
     if unknown_gains:
@@ -338,11 +343,15 @@ def _calculatePDErrorStepScaler(Sample, isBlank=False):
 
     Monitor = Sample["RawData"]["Monitor"]
     I0Gain=Sample["RawData"]["I0gain"]
-    VToFFactor = Sample["RawData"]["VToFFactor"]                    #this is mca1 frequency, hardwired to 1e6 
+    # No V-to-F factor here: the step-scan intensity (_CorrectUPDGainsStepScaler)
+    # is UPD*I0gain/(AmpGain*Monitor) without it, and the error must be in the
+    # same units.  Igor divides both by VToF*gain, so the relative error, and
+    # with it the /5 below, is unchanged with respect to Igor.  (Dividing only
+    # the error by 1e6 made it ~1e6 too small up to 0.4.0.)
     SigmaUSAXSPD=np.sqrt(UPD_array*(1+0.0001*UPD_array))		    #this is our USAXS_PD error estimate, Poisson error + 1% of value
     SigmaPDwDC=np.sqrt(SigmaUSAXSPD**2+(MeasTime*UPD_bkgErr)**2)    #This should include now measured error for background
-    SigmaPDwDC=SigmaPDwDC/(VToFFactor*UPD_gains)
-    A=(UPD_array)/(VToFFactor*UPD_gains)		                    #without dark current subtraction
+    SigmaPDwDC=SigmaPDwDC/UPD_gains
+    A=(UPD_array)/UPD_gains		                                    #without dark current subtraction
     SigmaMonitor= np.sqrt(Monitor)		                            #these calculations were done for 10^6 
     ScaledMonitor = Monitor
     A = np.where(np.isnan(A), 0.0, A)
@@ -494,6 +503,12 @@ def importStepScan(path, filename):
                 "1e10": Bkg3,
                 "1e12": Bkg4
             }
+            # Measured dark-current uncertainty (counts/s, like the background
+            # itself); Igor's Bkg1Err..Bkg5Err.  Missing in a file → 0, as Igor.
+            Bkg_err_map = {}
+            for i, key in enumerate(("1e4", "1e6", "1e8", "1e10", "1e12")):
+                err = f"{baseline}upd_autorange_controls_ranges_gain{i}_background_error/value"
+                Bkg_err_map[key] = float(file[err][0]) if err in file else 0.0
     # Call the function with your arrays
     check_arrays_same_length(ARangles, TimePerPoint, Monitor, UPD_array)
     #Package these results into dictionary
@@ -589,6 +604,18 @@ def _CorrectUPDStepFX4(data_dict):
             "UPD_bkg": Bckg_corr}
 
 
+def _shiftAmpGain(AmpGain):
+    """Scaler step scan: the recorded amplifier gain lags the data by one point.
+
+    Duplicate the first value and drop the last, so point i uses AmpGain[i-1].
+    Used for both intensity and error so the two always agree.
+    """
+    AmpGain = np.asarray(AmpGain)
+    if AmpGain.size == 0:
+        return AmpGain
+    return np.insert(AmpGain, 0, AmpGain[0])[:-1]
+
+
 def _CorrectUPDGainsStepScaler(data_dict):
         # here we will multiply UPD by gain and divide by monitor corrected for its gain.
         # get the needed data from dictionary
@@ -598,10 +625,7 @@ def _CorrectUPDGainsStepScaler(data_dict):
     I0gain = data_dict["RawData"]["I0gain"]
     TimePerPoint= data_dict["RawData"]["TimePerPoint"]
     Bkg_map= data_dict["RawData"]["Bkg_map"]
-        # for some  reason, the AmpGain is shifted by one value so we need to duplicate the first value and remove end value. 
-    first_value = AmpGain[0]
-    AmpGain = np.insert(AmpGain, 0, first_value)
-    AmpGain = AmpGain[:-1]
+    AmpGain = _shiftAmpGain(AmpGain)
                 # change gain masking may not any be necessary... 
                 # # need to remove points where gain changes
                 # # Find indices where the change occurs

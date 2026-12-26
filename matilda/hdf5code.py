@@ -102,7 +102,10 @@ USAXS_METADATA_KEYS = [
 #   1 (2026-11): first stamped version.  Covers the November 2026 FX4 error
 #                fix and the removal of "SMR_Error *= PeakToPeakTransmission";
 #                everything written before carries no stamp (= version 0).
-REDUCTION_VERSION = 1
+#   2 (2026-12): code review fixes — scaler step-scan errors (no 1e6 factor,
+#                measured dark-current error, shifted gains), empty rebin bins
+#                dropped, masked fly-scan points get an interpolated error.
+REDUCTION_VERSION = 2
 REDUCTION_VERSION_ATTR = 'matilda_reduction_version'
 
 # Groups saveNXcanSAS (or the reduction caches) write directly under /entry
@@ -191,13 +194,27 @@ def _nxcansas_entry_name(h5file, samplename, filename):
     raise ValueError(f"{filename}: could not find a free NXcanSAS entry name for sample '{name}'.")
 
 
-def _replace_group(h5file, path, filename):
-    """Delete *path* if present (caller has checked it is ours) and recreate it."""
+def _is_smr_entry(entry):
+    """True for the slit-smeared subentry (<sample>_SMR), by suffix only.
+
+    A substring test would also match a sample named e.g. 'Gel_SMR_test'.
+    """
+    return entry.rstrip('/').endswith('_SMR')
+
+
+def _replace_group(h5file, path, filename, created=None):
+    """Delete *path* if present (caller has checked it is ours) and recreate it.
+
+    The group is NOT version-stamped here: saveNXcanSAS stamps every group in
+    *created* only after all of them were written, so a save that fails part
+    way never leaves a stamped (= "valid cache") partial entry.
+    """
     if path in h5file:
         logging.warning(f"NXcanSAS group {path} already exists in file {filename}. Overwriting.")
         del h5file[path]
     group = h5file.create_group(path)
-    group.attrs[REDUCTION_VERSION_ATTR] = REDUCTION_VERSION
+    if created is not None:
+        created.append(path)
     return group
 
 
@@ -645,206 +662,234 @@ def saveNXcanSAS(Sample,path, filename):
     # create the HDF5 NeXus file with same structure as our raw data files have...
     Filepath = os.path.join(path, filename)
     logging.info(f"Saving NXcanSAS data to {Filepath}")
+    created = []        # groups written by this save; stamped at the end (D4)
     with h5py.File(Filepath, "a") as f:
-        # point to the default data to be plotted
-        f.attrs['default']          = 'entry'   #our files have one entry input.
-        # these are hopefully optional and useful. 
-        f.attrs['file_name']        = filename
-        if timeStamp is not None:
-            f.attrs['file_time']    = timeStamp
-        f.attrs['instrument']       = '12IDE USAXS'
-        f.attrs['creator']          = 'Matilda NeXus writer'
-        f.attrs['Matilda_version']  = _matilda_version()
-        f.attrs['NeXus_version']    = '4.3.0' #2025-5-9 4.3.0 is rc, it is current. 
-        f.attrs['HDF5_version']     = h5py.version.hdf5_version
-        f.attrs['h5py_version']     = h5py.version.version
+        try:
+            # point to the default data to be plotted
+            f.attrs['default']          = 'entry'   #our files have one entry input.
+            # these are hopefully optional and useful. 
+            f.attrs['file_name']        = filename
+            if timeStamp is not None:
+                f.attrs['file_time']    = timeStamp
+            f.attrs['instrument']       = '12IDE USAXS'
+            f.attrs['creator']          = 'Matilda NeXus writer'
+            f.attrs['Matilda_version']  = _matilda_version()
+            f.attrs['NeXus_version']    = '4.3.0' #2025-5-9 4.3.0 is rc, it is current. 
+            f.attrs['HDF5_version']     = h5py.version.hdf5_version
+            f.attrs['h5py_version']     = h5py.version.version
 
-        # now create the NXentry group called entry if does not exist
-        if 'entry' not in f:
-            nxentry = f.create_group('entry')    
+            # now create the NXentry group called entry if does not exist
+            if 'entry' not in f:
+                nxentry = f.create_group('entry')    
         
-        nxentry = f['entry']
-        run_id = _run_identifier(f, filename)
-        # Name of our subentry; never the name of a raw-data group (see helper).
-        title = samplename if samplename else os.path.splitext(filename)[0]
-        entryname = _nxcansas_entry_name(f, samplename, filename)
-        nxentry.attrs['NX_class'] = 'NXentry'
-        nxentry.attrs['canSAS_class'] = 'SASentry'
-        nxentry.attrs['default']  = entryname   #modify with the most reduced data.
+            nxentry = f['entry']
+            run_id = _run_identifier(f, filename)
+            # Name of our subentry; never the name of a raw-data group (see helper).
+            title = samplename if samplename else os.path.splitext(filename)[0]
+            entryname = _nxcansas_entry_name(f, samplename, filename)
+            nxentry.attrs['NX_class'] = 'NXentry'
+            nxentry.attrs['canSAS_class'] = 'SASentry'
+            # nxentry@default is set after a successful write (see the end of this block).
         
-        #add definition as NXsas - this is location of raw AND reduced data
-        # Check if 'definition' dataset exists in the entry group and delete it if present
-        if 'definition' in nxentry:
-            del nxentry['definition']
-        nxentry.create_dataset('definition', data='NXsas')
-        # other groups should be here from RAW data, so ignore. 
+            #add definition as NXsas - this is location of raw AND reduced data
+            # Check if 'definition' dataset exists in the entry group and delete it if present
+            if 'definition' in nxentry:
+                del nxentry['definition']
+            nxentry.create_dataset('definition', data='NXsas')
+            # other groups should be here from RAW data, so ignore. 
 
-        if Intensity is not None:
-            logging.info(f"Wrote Desmeared NXcanSAS group for file {filename}. ")
-            # create the NXsubentry group for Desmeared reduced data. 
-            newDataPath = "entry/"+entryname
-            nxDataEntry = _replace_group(f, newDataPath, filename)
-            nxDataEntry.attrs['NX_class'] = 'NXsubentry'
-            nxDataEntry.attrs['canSAS_class'] = 'SASentry'
-            nxDataEntry.attrs['default'] = 'sasdata'
-            nxDataEntry.attrs['title'] = title
-            #add definition as NXcanSas
-            nxDataEntry.create_dataset('definition', data='NXcanSAS')
-            #add title as NXcanSas
-            nxDataEntry.create_dataset('title', data=title)
-            #add run (compulsory)
-            nxDataEntry.create_dataset('run', data=run_id)
+            if Intensity is not None:
+                logging.info(f"Wrote Desmeared NXcanSAS group for file {filename}. ")
+                # create the NXsubentry group for Desmeared reduced data. 
+                newDataPath = "entry/"+entryname
+                nxDataEntry = _replace_group(f, newDataPath, filename, created)
+                nxDataEntry.attrs['NX_class'] = 'NXsubentry'
+                nxDataEntry.attrs['canSAS_class'] = 'SASentry'
+                nxDataEntry.attrs['default'] = 'sasdata'
+                nxDataEntry.attrs['title'] = title
+                #add definition as NXcanSas
+                nxDataEntry.create_dataset('definition', data='NXcanSAS')
+                #add title as NXcanSas
+                nxDataEntry.create_dataset('title', data=title)
+                #add run (compulsory)
+                nxDataEntry.create_dataset('run', data=run_id)
 
-            # create the NXdata group for I(Q) for the avergaed data
-            nxdata = nxDataEntry.create_group('sasdata')
-            nxdata.attrs['NX_class'] = 'NXdata'
-            nxdata.attrs['canSAS_class'] = 'SASdata'
-            nxdata.attrs['signal'] = 'I'      # Y axis of default plot
-            nxdata.attrs['I_axes'] = 'Q'      # X axis of default plot
-            #nxdata.attrs['Q_indices'] = [1]    # TODO not sure what this means
+                # create the NXdata group for I(Q) for the avergaed data
+                nxdata = nxDataEntry.create_group('sasdata')
+                nxdata.attrs['NX_class'] = 'NXdata'
+                nxdata.attrs['canSAS_class'] = 'SASdata'
+                nxdata.attrs['signal'] = 'I'      # Y axis of default plot
+                nxdata.attrs['I_axes'] = 'Q'      # X axis of default plot
+                #nxdata.attrs['Q_indices'] = [1]    # TODO not sure what this means
 
-            # Y axis data
-            ds = nxdata.create_dataset('I', data=Intensity)
-            ds.attrs['units'] = units
-            ds.attrs['uncertainties'] = 'Idev'
-            ds.attrs['long_name'] = 'Intensity'
-            # h5py cannot store None attributes — guard each optional one
-            if blankname is not None:
-                ds.attrs['blankname'] = blankname
-            if thickness is not None:
-                ds.attrs['thickness'] = thickness
-            if label is not None:
-                ds.attrs['label'] = label
-            if Kfactor is not None:
-                ds.attrs['Kfactor'] = Kfactor
-            if OmegaFactor is not None:
-                ds.attrs['OmegaFactor'] = OmegaFactor
+                # Y axis data
+                ds = nxdata.create_dataset('I', data=Intensity)
+                ds.attrs['units'] = units
+                ds.attrs['uncertainties'] = 'Idev'
+                ds.attrs['long_name'] = 'Intensity'
+                # h5py cannot store None attributes — guard each optional one
+                if blankname is not None:
+                    ds.attrs['blankname'] = blankname
+                if thickness is not None:
+                    ds.attrs['thickness'] = thickness
+                if label is not None:
+                    ds.attrs['label'] = label
+                if Kfactor is not None:
+                    ds.attrs['Kfactor'] = Kfactor
+                if OmegaFactor is not None:
+                    ds.attrs['OmegaFactor'] = OmegaFactor
 
-            # X axis data
-            ds = nxdata.create_dataset('Q', data=Q)
-            ds.attrs['units'] = '1/angstrom'
-            ds.attrs['long_name'] = 'Q (A^-1)'
-            ds.attrs['resolutions'] = 'Qdev'
+                # X axis data
+                ds = nxdata.create_dataset('Q', data=Q)
+                ds.attrs['units'] = '1/angstrom'
+                ds.attrs['long_name'] = 'Q (A^-1)'
+                ds.attrs['resolutions'] = 'Qdev'
 
-            # d X axis data
-            ds = nxdata.create_dataset('Qdev', data=dQ)
-            ds.attrs['units'] = '1/angstrom'
-            ds.attrs['long_name'] = 'Q (A^-1)'
-            # dI axis data
-            ds = nxdata.create_dataset('Idev', data=Error)
-            ds.attrs['units'] = units
-            ds.attrs['long_name'] = 'Uncertainties'
+                # d X axis data
+                ds = nxdata.create_dataset('Qdev', data=dQ)
+                ds.attrs['units'] = '1/angstrom'
+                ds.attrs['long_name'] = 'Q (A^-1)'
+                # dI axis data
+                ds = nxdata.create_dataset('Idev', data=Error)
+                ds.attrs['units'] = units
+                ds.attrs['long_name'] = 'Uncertainties'
 
-            # NXcanSAS metadata groups for desmeared entry
-            _write_SAStransmission_spectrum(nxDataEntry, transmission, wavelength)
-            _write_SASsample(nxDataEntry, title, sample_thickness)
-            _write_SASinstrument(nxDataEntry, wavelength, detector_distance,
-                                fwhm=fwhm, beam_center=beam_center, chi_square=chi_square)
-            _write_SASprocess(nxDataEntry, provenance)
+                # NXcanSAS metadata groups for desmeared entry
+                _write_SAStransmission_spectrum(nxDataEntry, transmission, wavelength)
+                _write_SASsample(nxDataEntry, title, sample_thickness)
+                _write_SASinstrument(nxDataEntry, wavelength, detector_distance,
+                                    fwhm=fwhm, beam_center=beam_center, chi_square=chi_square)
+                _write_SASprocess(nxDataEntry, provenance)
 
-        if SMR_Int is not None:
-            logging.info(f"Wrote SMR NXcanSAS group for file {filename}. ")
-            # add the SMR data
-            # create the NXsubentry group for Desmeared reduced data. 
-            newDataPath = "entry/"+entryname+"_SMR"
-            nxDataEntry = _replace_group(f, newDataPath, filename)
-            nxDataEntry.attrs['NX_class'] = 'NXsubentry'
-            nxDataEntry.attrs['canSAS_class'] = 'SASentry'
-            nxDataEntry.attrs['default'] = 'sasdata'
-            nxDataEntry.attrs['title'] = title
-            #add definition as NXcanSas
-            nxDataEntry.create_dataset('definition', data='NXcanSAS')
-            #add title as NXcanSas
-            nxDataEntry.create_dataset('title', data=title)
-            #add run (compulsory)
-            nxDataEntry.create_dataset('run', data=run_id)
+            if SMR_Int is not None:
+                logging.info(f"Wrote SMR NXcanSAS group for file {filename}. ")
+                # add the SMR data
+                # create the NXsubentry group for Desmeared reduced data. 
+                newDataPath = "entry/"+entryname+"_SMR"
+                nxDataEntry = _replace_group(f, newDataPath, filename, created)
+                nxDataEntry.attrs['NX_class'] = 'NXsubentry'
+                nxDataEntry.attrs['canSAS_class'] = 'SASentry'
+                nxDataEntry.attrs['default'] = 'sasdata'
+                nxDataEntry.attrs['title'] = title
+                #add definition as NXcanSas
+                nxDataEntry.create_dataset('definition', data='NXcanSAS')
+                #add title as NXcanSas
+                nxDataEntry.create_dataset('title', data=title)
+                #add run (compulsory)
+                nxDataEntry.create_dataset('run', data=run_id)
 
-            # create the NXdata group for I(Q) for the avergaed data
-            nxdata = nxDataEntry.create_group('sasdata')
-            nxdata.attrs['NX_class'] = 'NXdata'
-            nxdata.attrs['canSAS_class'] = 'SASdata'
-            nxdata.attrs['signal'] = 'I'      # Y axis of default plot
-            nxdata.attrs['I_axes'] = 'Q'      # X axis of default plot
-            #nxdata.attrs['Q_indices'] = [1]    # TODO not sure what this means
+                # create the NXdata group for I(Q) for the avergaed data
+                nxdata = nxDataEntry.create_group('sasdata')
+                nxdata.attrs['NX_class'] = 'NXdata'
+                nxdata.attrs['canSAS_class'] = 'SASdata'
+                nxdata.attrs['signal'] = 'I'      # Y axis of default plot
+                nxdata.attrs['I_axes'] = 'Q'      # X axis of default plot
+                #nxdata.attrs['Q_indices'] = [1]    # TODO not sure what this means
 
-            # Y axis data
-            ds = nxdata.create_dataset('I', data=SMR_Int)
-            ds.attrs['units'] = units
-            ds.attrs['uncertainties'] = 'Idev'
-            ds.attrs['long_name'] = f'Intensity{units}'
-            # h5py cannot store None attributes — guard each optional one
-            if Kfactor is not None:
-                ds.attrs['Kfactor'] = Kfactor
-            if OmegaFactor is not None:
-                ds.attrs['OmegaFactor'] = OmegaFactor
-            if blankname is not None:
-                ds.attrs['blankname'] = blankname
-            if thickness is not None:
-                ds.attrs['thickness'] = thickness
-            if label is not None:
-                ds.attrs['label'] = label
+                # Y axis data
+                ds = nxdata.create_dataset('I', data=SMR_Int)
+                ds.attrs['units'] = units
+                ds.attrs['uncertainties'] = 'Idev'
+                ds.attrs['long_name'] = f'Intensity{units}'
+                # h5py cannot store None attributes — guard each optional one
+                if Kfactor is not None:
+                    ds.attrs['Kfactor'] = Kfactor
+                if OmegaFactor is not None:
+                    ds.attrs['OmegaFactor'] = OmegaFactor
+                if blankname is not None:
+                    ds.attrs['blankname'] = blankname
+                if thickness is not None:
+                    ds.attrs['thickness'] = thickness
+                if label is not None:
+                    ds.attrs['label'] = label
 
-            # X axis data
-            ds = nxdata.create_dataset('Q', data=SMR_Qvec)
-            ds.attrs['units'] = '1/angstrom'
-            ds.attrs['long_name'] = 'Q (A^-1)'
-            ds.attrs['resolutions'] = 'dQw,dQl'
+                # X axis data
+                ds = nxdata.create_dataset('Q', data=SMR_Qvec)
+                ds.attrs['units'] = '1/angstrom'
+                ds.attrs['long_name'] = 'Q (A^-1)'
+                ds.attrs['resolutions'] = 'dQw,dQl'
 
-            # d X axis data
-            ds = nxdata.create_dataset('dQw', data=SMR_dQ)
-            ds.attrs['units'] = '1/angstrom'
-            ds.attrs['long_name'] = 'dQw (A^-1)'
-            # slitlength
-            ds = nxdata.create_dataset('dQl', data=slitLength)
-            ds.attrs['units'] = '1/angstrom'
-            ds.attrs['long_name'] = 'dQl (A^-1)'
-            # dI axis data
-            ds = nxdata.create_dataset('Idev', data=SMR_Error)
-            ds.attrs['units'] = units
-            ds.attrs['long_name'] = 'Uncertainties'
+                # d X axis data
+                ds = nxdata.create_dataset('dQw', data=SMR_dQ)
+                ds.attrs['units'] = '1/angstrom'
+                ds.attrs['long_name'] = 'dQw (A^-1)'
+                # slitlength
+                ds = nxdata.create_dataset('dQl', data=slitLength)
+                ds.attrs['units'] = '1/angstrom'
+                ds.attrs['long_name'] = 'dQl (A^-1)'
+                # dI axis data
+                ds = nxdata.create_dataset('Idev', data=SMR_Error)
+                ds.attrs['units'] = units
+                ds.attrs['long_name'] = 'Uncertainties'
 
-            # NXcanSAS metadata groups for SMR entry
-            _write_SAStransmission_spectrum(nxDataEntry, transmission, wavelength)
-            _write_SASsample(nxDataEntry, title, sample_thickness)
-            _write_SASinstrument(nxDataEntry, wavelength, detector_distance,
-                                fwhm=fwhm, beam_center=beam_center, chi_square=chi_square)
-            _write_SASprocess(nxDataEntry, provenance)
+                # NXcanSAS metadata groups for SMR entry
+                _write_SAStransmission_spectrum(nxDataEntry, transmission, wavelength)
+                _write_SASsample(nxDataEntry, title, sample_thickness)
+                _write_SASinstrument(nxDataEntry, wavelength, detector_distance,
+                                    fwhm=fwhm, beam_center=beam_center, chi_square=chi_square)
+                _write_SASprocess(nxDataEntry, provenance)
 
-        if R_Int is not None:
-            logging.info(f"Wrote QRS group for file {filename}. ")
-            newDataPath = "entry/"+"QRS_data"
-            nxDataEntry = _replace_group(f, newDataPath, filename)
-            # R_Int axis data
-            ds = nxDataEntry.create_dataset('Intensity', data=R_Int)
-            ds.attrs['units'] = 'arb'
-            ds.attrs['long_name'] = 'Intensity'    # suggested X axis plot label
-            # R_Qvec axis data
-            ds = nxDataEntry.create_dataset('Q', data=R_Qvec)
-            ds.attrs['units'] = '1/angstrom'
-            ds.attrs['long_name'] = 'Q'    # suggested X axis plot label
-            # R_Error axis data
-            ds = nxDataEntry.create_dataset('Error', data=R_Error)
-            ds.attrs['units'] = 'arb'
-            ds.attrs['long_name'] = 'Error'    # suggested X axis plot label
+            if R_Int is not None:
+                logging.info(f"Wrote QRS group for file {filename}. ")
+                newDataPath = "entry/"+"QRS_data"
+                nxDataEntry = _replace_group(f, newDataPath, filename, created)
+                # R_Int axis data
+                ds = nxDataEntry.create_dataset('Intensity', data=R_Int)
+                ds.attrs['units'] = 'arb'
+                ds.attrs['long_name'] = 'Intensity'    # suggested X axis plot label
+                # R_Qvec axis data
+                ds = nxDataEntry.create_dataset('Q', data=R_Qvec)
+                ds.attrs['units'] = '1/angstrom'
+                ds.attrs['long_name'] = 'Q'    # suggested X axis plot label
+                # R_Error axis data
+                ds = nxDataEntry.create_dataset('Error', data=R_Error)
+                ds.attrs['units'] = 'arb'
+                ds.attrs['long_name'] = 'Error'    # suggested X axis plot label
             
-        if BL_R_Int is not None:
-            logging.info(f"Wrote Blank data group for file {filename}. ")
-            newDataPath = "entry/"+"Blank_data"
-            nxDataEntry = _replace_group(f, newDataPath, filename)
-            # R_Int axis data
-            ds = nxDataEntry.create_dataset('Intensity', data=BL_R_Int)
-            ds.attrs['units'] = 'arb'
-            ds.attrs['long_name'] = 'Intensity'    # suggested X axis plot label
-            if blankname is not None:
-                ds.attrs['blankname'] = blankname
-            # R_Qvec axis data
-            ds = nxDataEntry.create_dataset('Q', data=BL_Q_vec)
-            ds.attrs['units'] = '1/angstrom'
-            ds.attrs['long_name'] = 'Q'    # suggested X axis plot label
-            # R_Error axis data
-            ds = nxDataEntry.create_dataset('Error', data=BL_Error)
-            ds.attrs['units'] = 'arb'
-            ds.attrs['long_name'] = 'Error'    # suggested X axis plot label
+            if BL_R_Int is not None:
+                logging.info(f"Wrote Blank data group for file {filename}. ")
+                newDataPath = "entry/"+"Blank_data"
+                nxDataEntry = _replace_group(f, newDataPath, filename, created)
+                # R_Int axis data
+                ds = nxDataEntry.create_dataset('Intensity', data=BL_R_Int)
+                ds.attrs['units'] = 'arb'
+                ds.attrs['long_name'] = 'Intensity'    # suggested X axis plot label
+                if blankname is not None:
+                    ds.attrs['blankname'] = blankname
+                # R_Qvec axis data
+                ds = nxDataEntry.create_dataset('Q', data=BL_Q_vec)
+                ds.attrs['units'] = '1/angstrom'
+                ds.attrs['long_name'] = 'Q'    # suggested X axis plot label
+                # R_Error axis data
+                ds = nxDataEntry.create_dataset('Error', data=BL_Error)
+                ds.attrs['units'] = 'arb'
+                ds.attrs['long_name'] = 'Error'    # suggested X axis plot label
+        except BaseException:
+            # D4: remove what this save created, so neither the cache check
+            # nor a downstream reader sees a partial entry; then re-raise.
+            for path_created in created:
+                if path_created in f:
+                    del f[path_created]
+            raise
+        # Every group written completely: now they become a valid cache.
+        for path_created in created:
+            f[path_created].attrs[REDUCTION_VERSION_ATTR] = REDUCTION_VERSION
+        # /entry@default must name a subentry that exists (D12): the calibrated
+        # one, else the SMR one, else none (blanks, scans without a blank).
+        nxentry = f['entry']
+        default = next((p.split('/', 1)[1] for p in created
+                        if p.startswith('entry/') and p not in ('entry/QRS_data', 'entry/Blank_data')
+                        and not _is_smr_entry(p)), None)
+        if default is None:
+            default = next((p.split('/', 1)[1] for p in created if _is_smr_entry(p)), None)
+        if default is not None:
+            nxentry.attrs['default'] = default
+        else:
+            current = nxentry.attrs.get('default')
+            if isinstance(current, (bytes, np.bytes_)):
+                current = current.decode('utf-8', errors='replace')
+            if current is not None and str(current) not in nxentry:
+                del nxentry.attrs['default']
  
  
 
@@ -902,7 +947,7 @@ def readMyNXcanSAS(path, filename, isUSAXS = False):
 
         #location = 'entry/'+filename.split('.')[0]+'_SMR/'
         # location is the first of entries from SASentries which contains string _SMR
-        location = next((entry + '/' for entry in SASentries if '_SMR' in entry), None)
+        location = next((entry + '/' for entry in SASentries if _is_smr_entry(entry)), None)
         logging.debug(f"Found SMR entry at: {location}")
         if 'CalibratedData' not in Sample:
             Sample['CalibratedData'] = dict()
@@ -935,7 +980,7 @@ def readMyNXcanSAS(path, filename, isUSAXS = False):
             Sample["CalibratedData"]["slitLength"] = None
 
      
-        location = next((entry + '/' for entry in SASentries if '_SMR' not in entry), None)
+        location = next((entry + '/' for entry in SASentries if not _is_smr_entry(entry)), None)
         logging.debug(f"Found NXcanSAS entry at: {location}")
         if 'RawData' not in Sample:          
             Sample['RawData'] = dict()
@@ -1136,15 +1181,15 @@ def clearAndCheckCachedReduction(hdf_file, filename, recalculateAllData, require
     if recalculateAllData:
         for location, label in (
             ('entry/QRS_data/', "'entry/QRS_data'"),
-            (next((e + '/' for e in SASentries if '_SMR' in e), None), 'SMR_data'),
-            (next((e + '/' for e in SASentries if '_SMR' not in e), None), 'NXcanSAS'),
+            (next((e + '/' for e in SASentries if _is_smr_entry(e)), None), 'SMR_data'),
+            (next((e + '/' for e in SASentries if not _is_smr_entry(e)), None), 'NXcanSAS'),
         ):
             if location is not None and location in hdf_file:
                 del hdf_file[location]
                 logging.info(f"Deleted existing group {label} for file {filename}. ")
 
     if requireCalibrated:
-        location = next((e + '/' for e in SASentries if '_SMR' not in e), None)
+        location = next((e + '/' for e in SASentries if not _is_smr_entry(e)), None)
     else:
         location = 'entry/QRS_data/'
     if location is None or location not in hdf_file:

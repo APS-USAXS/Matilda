@@ -89,10 +89,23 @@ its blank) into a sibling folder and reduces the copy:
 
 Every copy records that an AI agent reduced it: `reduction_client =
 matilda-mcp`, `agent_reduced = 1`, `reduction_note` (the agent's reason),
-`mcp_client`, `source_file`, and what the original's reduction used
-(`previous_blank_file`, `previous_reduction_date`). An explicit blank is
-checked first: a different technique (even fly vs step scan) or counting
-chain refuses the run; a different energy is a warning in the result.
+`mcp_client`, `source_file`, `blank_source_file` (full path of the blank
+used), and what the original's reduction used (`previous_blank_file`,
+`previous_reduction_date`). An explicit blank is checked first: a different
+technique (even fly vs step scan) or counting chain refuses the run; a
+different energy is a warning in the result. The automatically chosen blank
+gets the same check, reported as warnings only.
+
+Each copy records the original it came from. A copy of a *different*
+original with the same name (scan numbers repeat between folders, and with
+`MATILDA_OUTPUT_ROOT` two folders of the same name share one output folder)
+is never reused or overwritten: the file fails with `NAME_CLASH`; use a tag.
+
+Parameters are range-checked (e.g. `npts` 200–8000 and required for fly
+scans, `transmission_override` in (0, 1]); `use_mu` needs `mu` and
+`per_gram` needs `density`. A thickness <= 0 is not rejected: as in Igor,
+1 mm is used, with a warning and sasnote `thickness_replaced` /
+`thickness_note`.
 
 ### Server settings (environment)
 
@@ -104,9 +117,9 @@ chain refuses the run; a different energy is a warning in the result.
 | `MATILDA_MCP_ALLOW_IN_PLACE` | `1` lets `in_place=true` reduce the originals, as the GUI does (beamline staff only) |
 
 Error codes: `BAD_ARGUMENT`, `NOTE_REQUIRED`, `TOO_MANY_FILES`,
-`IN_PLACE_DISABLED`, `BLANK_INCOMPATIBLE`, `FILE_BUSY` (modified in the last
-10 s), `UNKNOWN_TECHNIQUE`, `REDUCTION_FAILED`, `PATH_OUTSIDE_ROOT`,
-`NOT_FOUND`, `TILED_UNREACHABLE`, `TILED_AUTH`, `DEFINITION` (bad
+`IN_PLACE_DISABLED`, `BLANK_INCOMPATIBLE`, `NAME_CLASH`, `FILE_BUSY` (modified
+in the last 10 s), `UNKNOWN_TECHNIQUE`, `REDUCTION_FAILED`, `PATH_OUTSIDE_ROOT`,
+`NOT_FOUND`, `NOT_A_FILE`, `NOT_A_FOLDER`, `PERMISSION_DENIED`, `TILED_UNREACHABLE`, `TILED_AUTH`, `DEFINITION` (bad
 instrument override file), `INTERNAL`. In `matilda_reduce`, a failure of one
 file is reported in its result and does not stop the others.
 An instrument result with status `unreachable` is not an error: the tool

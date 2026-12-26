@@ -84,19 +84,22 @@ populate the table.
 | Sample Name | Free text. Sanitised to `[A-Za-z0-9_]+` on entry (`%` becomes `pct`, other unsupported characters become `_`). |
 | X [mm] | Sample stage X position. |
 | Y [mm] | Sample stage Y position. |
-| Thick [mm] | Sample thickness. Defaults to **1.0 mm** if blank or zero. |
-| USAXS / SAXS / WAXS | Per-row checkboxes (overridden by the global "all" toggles in the toolbar). |
+| Thick [mm] | Sample thickness. New rows get the **Default sample thickness** (Option Controls, 1.0 mm unless changed); a blank or zero cell is exported with that default. |
+| USAXS / SAXS / WAXS | Per-row checkboxes, shown when the matching "… all" toggle in the toolbar is off. Ticking "… all" ticks and hides that column; unticking clears and shows it. Each toggle affects only its own column. |
 | MetaData | Free text — written into the command file as a comment. |
 
-Empty `Sample Name` rows are **skipped** during export, so you can leave
-gaps in the table.
+Rows with an empty `Sample Name`, `X` or `Y` are **skipped** during export
+and in the run-time estimate, so you can leave gaps in the table. A row
+without both positions is never driven to by the Beamline Survey either.
+`0` is a real position; only an empty cell means "no position".
 
 ### Plate canvas (right panel)
 
 The plate image renders the chosen template's hole positions. The currently
 selected row is highlighted on the plate.
 
-- **Click** a hole → fills the SX/SY of the selected row.
+- **Click** a hole → fills the SX/SY of the selected row. With no row
+  selected the click does nothing (the status line asks you to select one).
 - **Mouse-over** → status bar shows the position in mm.
 
 ### Right-click menu (sample table)
@@ -137,7 +140,7 @@ Right-click a row to access:
 | USAXS scan time | 90 s | Per-sample USAXS exposure time |
 | SAXS scan time | 1 s | Per-sample SAXS exposure time |
 | WAXS scan time | 3 s | Per-sample WAXS exposure time |
-| Default sample thickness | 1.0 mm | Used when a row's thickness is blank / zero |
+| Default sample thickness | 1.0 mm | Thickness of new rows, and written to the command file for rows whose thickness is blank / zero |
 
 These values feed the **Est. time** label in the toolbar.
 
@@ -223,10 +226,16 @@ name…** to set it interactively.
 Header comments document the syntax. Run the file at the beamline with
 `USAXS> CollectData usaxs.mac`.
 
+The set name in `CURRENT_EXPERIMENT_NAME` and the hook suffixes are written
+with the same character rules as sample names (letters, digits, `_`), so a
+quote or space cannot break the file.
+
 ### Blank-ratio warning
 
 If you have more than one sample but fewer than 1 blank per 15 samples
-in any technique, a warning appears in the status bar before export.
+in any technique, a warning appears in the status bar before export. When
+exporting a list of sets, the samples of all listed sets are counted
+together.
 Use **Right-click → Set as Blank** to mark blank rows.
 
 ---
@@ -248,6 +257,14 @@ The tool persists its state to a single HDF5 file. Saved files include:
 | Save / load just the configuration | **Save Settings…** / **Load Settings…** in the toolbar |
 | Reset everything to defaults | **Reset Tool** (red button in toolbar) |
 
+Every save (Save Set with a file open, Save HDF5, Save Settings) writes the
+complete state, including timing constants and hook rows, and **File → Open
+HDF5** restores them. A set name must not be empty or contain `/`; the
+file is written to a temporary name and renamed, so a failed save leaves the
+previous file intact. Files from older Matilda versions load unchanged
+(there, a 0 position meant an empty cell); files written now still open in
+older versions.
+
 The toolbar `Settings: …` label shows the active settings file path and
 a `*` when there are unsaved changes.
 
@@ -262,16 +279,36 @@ and the dialog reports "EPICS not available".
 
 Features:
 
-- Live readback of the sample stage SX / SY motors (2 Hz polling).
-- Drive to the SX / SY stored in the selected table row.
-- Save the current motor positions back into the selected table row
-  (handy when surveying a real plate by eye).
-- **SX +/– / SY +/–** step buttons with a configurable step size.
+- Live readback of the sample stage SX / SY motors (2 Hz, from monitored
+  PVs; an unreachable PV shows `---` and never freezes the window).
+- **Table row** selector, numbered like the table header (1, 2, …).
+- **Drive to table values** — moves to the SX / SY of the selected row.
+  A row without both positions is refused.
+- **Save current position to table** — writes the motor readback into the
+  selected row's X / Y cells immediately (rounded to 0.001 mm), so you can
+  keep typing sample names in the table while you survey.
+- **SX +/– / SY +/–** step buttons with a configurable step size. Each step
+  is relative to the motor **readback** read at the moment of the click,
+  never to the table value. The buttons of an axis stay disabled until its
+  readback is available. The "Target" fields show the last position sent.
 - **Go to 0, 0** to send the stage home.
+- **Open Slits Large / USAXS Slits / SAXS/WAXS Slits** — set the beam slits
+  and the guard slits (`GSlit1H` / `GSlit1V`). The USAXS and SAXS/WAXS
+  presets copy the instrument's stored apertures
+  (`usxLAX:USAXS_hslit_ap`, `…_vslit_ap`, `…_hgslit_ap`, `…_vgslit_ap`, and
+  the `SAXS_` equivalents); nothing is written unless all four can be read.
 - **STOP MOTORS** (red) — emergency stop using the EPICS allstop PV.
 
+**Safety.** Before any move or slit change the dialog reads
+`usxLAX:dataColInProgress`. If data collection is running, *or if that PV
+cannot be read*, nothing moves and a warning explains why. Only **STOP
+MOTORS** bypasses this check. EPICS reads and writes use short timeouts
+(1 s to connect, 0.5 s to read).
+
 PVs used: `usxAERO:m8` (SX), `usxAERO:m9` (SY), `usxLAX:allstop`,
-plus aperture-slit PVs for the survey display.
+`usxLAX:dataColInProgress`, `usxLAX:m58:c1:m8` / `m7` (beam slits),
+`usxLAX:GSlit1H:size` / `GSlit1V:size` (guard slits), and the stored
+aperture PVs above.
 
 ---
 

@@ -22,6 +22,22 @@ pieces live in `PLAN.md` / `plans/`. Igor-side FX4 work is tracked separately.
   `FX4_SMOOTHING_RANGE_THRESHOLDS` in Matilda afterwards. Side cleanup:
   `np.polyfit` can replace `curve_fit` for the straight-line fit.
 
+## Code review 2026-12 follow-up (branch fix/code-review-2026-12)
+
+- **Validate R1 against Igor**: scaler step-scan errors (and with them the
+  Abel smoothing width) changed; compare a known sample with Igor before
+  release.
+- **Beamline checks** before merging: sample-plate editor EPICS paths (Drive,
+  jog, slit presets incl. guard slits, STOP; tested only with a fake
+  pyepics); does Bluesky reset the guard slits itself (P4)?; scan viewer
+  `list_columns` page size against the live Tiled server (S5); alarm
+  severities on the instrument-check PVs (M7); `DISPLAY` in the systemd
+  user environment (D11).
+- **Daemon on usaxscontrol**: run the reworked loop (scan window, retries,
+  SIGTERM, process-group kill) on the beamline machine before merging.
+- **D3 choice to confirm**: a calibrant frame present at daemon start-up is
+  not re-run (logged). Alternative: re-run if the frame is only minutes old.
+
 ## Backend
 
 1. **Daemon subprocesses off the main loop.** pynika / pyirena / merge run

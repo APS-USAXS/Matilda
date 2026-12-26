@@ -501,8 +501,10 @@ CSV_COLUMNS = ("uid", "plan_name", "scan_id", "start_time", "exit_status", "ener
 def write_scans_csv(scans: Iterable[Scan], file) -> int:
     """Write scans as one long CSV table (one row per point); returns the row count.
 
-    Long format keeps scans of different lengths in one file and loads
-    directly into Igor, Excel or pandas.  ``start_time`` is local ISO time.
+    Long format keeps scans of different lengths in one file.  The first
+    line is a ``#`` comment (it contains a comma), the column names are on
+    the second line: load with ``pandas.read_csv(path, comment="#")``; in
+    Igor or Excel skip the first line.  ``start_time`` is local ISO time.
 
     Args:
         scans: Scans to write, in the order given.
@@ -542,7 +544,9 @@ def write_summary_csv(scans: Iterable[Scan], file,
     ``center`` is the instrument's centroid (scan_analysis.signal_stats);
     ``stored_result_at_start`` is the plan's result field read at the start of
     the run, i.e. the previous successful run's result.  Scans not analysed
-    yet are analysed here with ``thresholds``.
+    yet are analysed here with ``thresholds``.  Same layout as
+    :func:`write_scans_csv`: a ``#`` comment line, then the column names;
+    load with ``pandas.read_csv(path, comment="#")``.
     """
     if isinstance(file, (str, bytes)) or hasattr(file, "__fspath__"):
         with open(file, "w", newline="", encoding="utf-8") as fh:

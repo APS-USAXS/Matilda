@@ -4,7 +4,9 @@ matilda.technique_detector
 Heuristic detection of USAXS/SAXS/WAXS technique from an HDF5 file.
 
 Detection priority:
-  1. In-memory cache (avoid re-opening files).
+  1. In-memory cache (avoid re-opening files), keyed on the file's mtime and
+     size, so a file that was still being written is detected again once it
+     changes; 'Unknown' is never cached.
   2. File extension: .hdf → area-detector (SAXS or WAXS); .h5 → USAXS.
   3. HDF5 content: key-presence heuristics.
   4. Parent-folder name suffix (_saxs, _waxs, _usaxs, FLyscans, StepScans).
@@ -19,8 +21,8 @@ import os
 
 import h5py
 
-# In-memory cache: absolute path → technique string
-_CACHE: dict[str, str] = {}
+# In-memory cache: absolute path → (mtime, size, technique)
+_CACHE: dict[str, tuple[float, int, str]] = {}
 
 TECHNIQUES = ("Flyscan", "StepScan", "SAXS", "WAXS", "Unknown")
 
@@ -28,11 +30,22 @@ TECHNIQUES = ("Flyscan", "StepScan", "SAXS", "WAXS", "Unknown")
 def detect_technique(path: str, filename: str) -> str:
     """Return one of: 'Flyscan', 'StepScan', 'SAXS', 'WAXS', 'Unknown'."""
     full_path = os.path.normpath(os.path.join(path, filename))
-    if full_path in _CACHE:
-        return _CACHE[full_path]
+    try:
+        st = os.stat(full_path)
+        stamp = (st.st_mtime, st.st_size)
+    except OSError:
+        stamp = None
+    cached = _CACHE.get(full_path)
+    if cached is not None and stamp is not None and cached[:2] == stamp:
+        return cached[2]
 
     technique = _detect(path, filename, full_path)
-    _CACHE[full_path] = technique
+    # A missing file or an 'Unknown' answer is not cached: a file listed
+    # while it is still being written must be looked at again (M4).
+    if stamp is not None and technique != "Unknown":
+        _CACHE[full_path] = (*stamp, technique)
+    else:
+        _CACHE.pop(full_path, None)
     return technique
 
 
@@ -86,6 +99,11 @@ def _detect_usaxs(full_path: str, folder: str) -> str:
             # StepScan has angular-position array
             if "/entry/data/a_stage_r" in f:
                 return "StepScan"
+            # Fly scans (scaler and FX4) carry the flyScan group; without this
+            # test they were recognised by folder name only, so a fly scan in a
+            # folder named 'usaxs' or in a tag subfolder was 'Unknown' (M4).
+            if "/entry/flyScan" in f:
+                return "Flyscan"
 
             # Check explicit scan_type metadata
             meta = f.get("/entry/instrument/bluesky/metadata")
@@ -113,7 +131,7 @@ def _detect_usaxs(full_path: str, folder: str) -> str:
 
 def _detect_from_folder(folder: str) -> str:
     folder_lower = os.path.basename(folder).lower()
-    if "flyscan" in folder_lower or "_usaxs" in folder_lower:
+    if "flyscan" in folder_lower or "_usaxs" in folder_lower or folder_lower == "usaxs":
         return "Flyscan"
     if "stepscan" in folder_lower:
         return "StepScan"

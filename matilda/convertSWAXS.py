@@ -22,14 +22,17 @@
 
 
 import numpy as np
-from pyFAI.integrator.azimuthal import AzimuthalIntegrator
+try:
+    from pyFAI.integrator.azimuthal import AzimuthalIntegrator
+except ImportError:     # pyFAI before the integrator package (pre-2024)
+    from pyFAI.azimuthalIntegrator import AzimuthalIntegrator
 import h5py
 import os
 import logging
 
 from .fx4support import (CHAIN_FX4, CHAIN_SCALER, detect_counting_chain,
                          warn_ring_overflows)
-from .supportFunctions import read_group_to_dict, filter_nested_dict, reduction_provenance
+from .supportFunctions import read_group_to_dict, filter_nested_dict, reduction_provenance, usable_thickness_mm
 from .supportNikaFunctions import convert_Nika_to_Fit2D
 from .hdf5code import saveNXcanSAS, readMyNXcanSAS
 from .hdf5code import clearAndCheckCachedReduction, AD_METADATA_KEYS
@@ -268,7 +271,9 @@ def process2Ddata(path, filename, blankPath=None, blankFilename=None, recalculat
 
         hdf_file.flush()
         # The 'with' statement will automatically close the file when the block ends
-    
+
+    # Uncalibrated result: still say who reduced it and why (M8).
+    Sample.setdefault("provenance", dict(provenance_extra or {}))
     saveNXcanSAS(Sample,path, filename)
     return Sample
 
@@ -277,8 +282,14 @@ def fixOversubtractedData(Sample):
     here we take 1D data Sample["CalibratedData"]["Intensity"] and fix them if they are negative
     '''
     minIntVal = Sample["CalibratedData"]["Intensity"].min()
+    offset = 0.0
     if minIntVal < 0:
-        Sample["CalibratedData"]["Intensity"] = Sample["CalibratedData"]["Intensity"] - 1.1*minIntVal
+        offset = float(-1.1*minIntVal)
+        Sample["CalibratedData"]["Intensity"] = Sample["CalibratedData"]["Intensity"] + offset
+        logging.warning(f"Calibrated intensity had negative values; whole curve lifted by "
+                        f"{offset:.4g} (recorded as sasnote oversubtraction_offset).")
+    # Recorded in the provenance, in the intensity's units (0 = not lifted).
+    Sample.setdefault("calib2DData", {})["oversubtraction_offset"] = offset
     return Sample
 
 def importADData(path, filename):
@@ -292,7 +303,7 @@ def importADData(path, filename):
             #metadata
             instrument_group = hdf_file['/entry/instrument']
             instrument_dict = read_group_to_dict(instrument_group)
-            del instrument_dict['detector']['data']
+            instrument_dict.get('detector', {}).pop('data', None)   # not always present
             #metadata
             keys_to_keep = AD_METADATA_KEYS
             metadata_group = hdf_file['/entry/Metadata']
@@ -354,7 +365,10 @@ def calibrateAD2DData(Sample, Blank, thickness_override=None, use_mu=False, mu=N
         Corrfactor = entry:Metadata:I_scaling
     '''
     blankname = Blank["RawData"]["filename"]
-    sampleThickness = thickness_override if thickness_override is not None else Sample["RawData"]["sample"]["thickness"]
+    # Override or file value, repaired to 1 mm when <= 0 (see usable_thickness_mm).
+    sampleThickness, thickness_note = usable_thickness_mm(
+        thickness_override if thickness_override is not None else Sample["RawData"]["sample"].get("thickness"),
+        "override" if thickness_override is not None else "file")
     #sampleMeasurementTime=Sample["RawData"]["control"]["preset"]
     corrFactor=_correction_factor(Sample["RawData"]["metadata"],
                                   Sample["RawData"].get("chain", CHAIN_SCALER),
@@ -448,6 +462,7 @@ def calibrateAD2DData(Sample, Blank, thickness_override=None, use_mu=False, mu=N
     if use_mu and mu is not None and mu > 0:
         if transmission > 0 and transmission < 1:
             thickness_cm = -np.log(transmission) / mu
+            thickness_note = None     # sample thickness not used
         else:
             logging.warning(f"Transmission {transmission:.4f} out of range (0,1) for mu calculation. Falling back to sample thickness.")
             thickness_cm = sampleThickness * 0.1
@@ -473,6 +488,7 @@ def calibrateAD2DData(Sample, Blank, thickness_override=None, use_mu=False, mu=N
             # provenance only (saveNXcanSAS -> sasprocess); not used in the math
             "transmission_measured":transmission_measured,
             "thickness_file":Sample["RawData"]["sample"].get("thickness"),
+            "thickness_note":thickness_note,
             }
     return result
     

@@ -19,6 +19,7 @@ into one and every threshold moved into the definition. Deliberate changes
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -66,6 +67,12 @@ class Readings:
             return "no value"
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             return f"not a number ({value!r})"
+        if not math.isfinite(value):
+            # NaN passed every "below / above / else OK" rule as OK (M7).
+            return f"not a finite number ({value!r})"
+        if reading.get("severity") == 3:
+            # EPICS INVALID alarm: the last value is not to be trusted (M7).
+            return "INVALID alarm"
         return None
 
     def number(self, key: str) -> float:

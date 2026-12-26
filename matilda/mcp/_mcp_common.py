@@ -98,13 +98,19 @@ def safe_tool(codes: Mapping[type, tuple[str, str]] | None = None) -> Callable:
             order; e.g. ``{TiledUnavailable: ("TILED_UNREACHABLE", "...")}``.
 
     :class:`ToolError` keeps its own code; :class:`PathSecurityError` becomes
-    ``PATH_OUTSIDE_ROOT``, ``FileNotFoundError`` ``NOT_FOUND``, ``ValueError``
+    ``PATH_OUTSIDE_ROOT``, ``FileNotFoundError`` ``NOT_FOUND``,
+    ``IsADirectoryError`` ``NOT_A_FILE``, ``NotADirectoryError``
+    ``NOT_A_FOLDER``, ``PermissionError`` ``PERMISSION_DENIED``, ``ValueError``
     ``BAD_ARGUMENT``; anything else ``INTERNAL`` (with the traceback logged
     to stderr).
     """
     table: list[tuple[type, tuple[str, str]]] = list((codes or {}).items()) + [
         (PathSecurityError, ("PATH_OUTSIDE_ROOT", "Use a path inside the allowed data root.")),
         (FileNotFoundError, ("NOT_FOUND", "Check the path; list the folder first.")),
+        (IsADirectoryError, ("NOT_A_FILE", "Give the path of a file, not of a folder.")),
+        (NotADirectoryError, ("NOT_A_FOLDER", "Give the path of a folder, not of a file.")),
+        (PermissionError, ("PERMISSION_DENIED",
+                           "The server may not read or write this path; check its permissions.")),
         (ValueError, ("BAD_ARGUMENT", "Check the argument values against the tool description.")),
     ]
 

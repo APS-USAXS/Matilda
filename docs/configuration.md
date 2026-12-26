@@ -51,11 +51,12 @@ To go back to the defaults, delete the file. The next daemon start (or
 | `tiled_server` | `auto` | Tiled host name. `auto` means `localhost` when running on usaxscontrol itself and `usaxscontrol.xray.aps.anl.gov` everywhere else. |
 | `tiled_port` | `8000` | Tiled port. |
 | `tiled_catalog` | `usaxs_MongoDB` | Tiled catalog that holds the USAXS runs. |
-| `tiled_timeout_s` | `10` | Timeout for one Tiled request, in seconds. |
+| `tiled_timeout_s` | `10.0` | Timeout for one Tiled request, in seconds (integer or decimal). |
 | `days_to_look_back` | `1` | How many days back to search for new scans. |
 | `days_to_look_back_blanks` | `5` | How many days back to search for blanks. |
 | `days_to_look_back_tunes` | `1` | How many days back to search for tune scans. |
 | `images_in_graphs` | `10` | How many of the most recent scans each web plot shows. |
+| `scans_to_check` | `50` | How many of the most recent scans per plan the daemon checks each cycle; any not reduced yet is reduced. Never fewer than `images_in_graphs`. |
 | `tunes_to_show` | `5` | Tune curves per tune plot. Keep this at 10 or fewer. |
 | `tiled_url` | `""` | Full Tiled base URL, e.g. `https://tiled.example.org`. Empty means it is built from `tiled_server` and `tiled_port` (http). Use it when the server moves to https. |
 | `tiled_auth` | `none` | Tiled authentication. Only `none` works today; `api_key`, `password` and `oidc` are reserved for when the server requires a login. |
@@ -70,6 +71,12 @@ To go back to the defaults, delete the file. The next daemon start (or
 
 The three `tune_verdict_*` defaults are aievaluator's, so both tools give the
 same verdict for the same scan.
+
+Numeric values below a sensible minimum (e.g. `images_in_graphs: 0`, a
+negative timeout) are rejected like a wrong type: the default is used and the
+problem is written to `matilda.log` when the daemon starts.  An unknown key
+(for example one removed in a later release) is reported the same way and
+ignored.
 
 The generated file also contains an `_about` note and a `_help` block that
 describes each key. Matilda ignores every key that starts with `_`.

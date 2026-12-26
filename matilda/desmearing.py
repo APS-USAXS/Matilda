@@ -24,7 +24,12 @@ from scipy.integrate import trapezoid
 
 
 def extendData(Q_vct, Int_wave, Err_wave, slitLength, Qstart, SelectedFunction):
-    if not isinstance(slitLength, (int, float)):
+    # Accept numpy scalars and 0-d arrays (np.float32 from HDF5 is common).
+    try:
+        slitLength = float(np.asarray(slitLength).item())
+    except (TypeError, ValueError):
+        raise ValueError("Slit length error")
+    if not np.isfinite(slitLength):
         raise ValueError("Slit length error")
     if slitLength < 0.0001 or slitLength > 1:
         raise ValueError("Weird value for Slit length, please check")
@@ -39,6 +44,12 @@ def extendData(Q_vct, Int_wave, Err_wave, slitLength, Qstart, SelectedFunction):
     
     DataLengths = len(Q_vct) - 1
     Qstep = ((Q_vct[DataLengths] / Q_vct[DataLengths - 1]) - 1) * Q_vct[DataLengths]
+    if not (np.isfinite(Qstep) and Qstep > 0):
+        # Repeated or non-increasing last Q values: fall back to the mean
+        # spacing, otherwise ExtendByQ / Qstep overflows.
+        Qstep = (Q_vct[DataLengths] - Q_vct[0]) / max(DataLengths, 1)
+        if not (np.isfinite(Qstep) and Qstep > 0):
+            raise ValueError("Q vector is not increasing; cannot extrapolate")
     ExtendByQ = np.sqrt(Q_vct[DataLengths]**2 + (1.5 * slitLength)**2) - Q_vct[DataLengths]
     if ExtendByQ < 2.1 * Qstep:
         ExtendByQ = 2.1 * Qstep
@@ -81,7 +92,7 @@ def extendData(Q_vct, Int_wave, Err_wave, slitLength, Qstart, SelectedFunction):
             for i in range(1, NumNewPoints + 1):
                 Q_vct[DataLengths + i] = Q_vct[DataLengths] + (ExtendByQ) * (i / NumNewPoints)
                 Int_wave[DataLengths + i] = popt[0]
-        except RuntimeError:
+        except (RuntimeError, ValueError):
             ProblemWithFit = "Linear fit function did not converge properly, change function or Q range"
     
     elif SelectedFunction == "Power law":
@@ -103,7 +114,7 @@ def extendData(Q_vct, Int_wave, Err_wave, slitLength, Qstart, SelectedFunction):
             for i in range(1, NumNewPoints + 1):
                 Q_vct[DataLengths + i] = Q_vct[DataLengths] + (ExtendByQ) * (i / NumNewPoints)
                 Int_wave[DataLengths + i] = popt[0] + popt[1] * Q_vct[DataLengths + i]**popt[2]
-        except RuntimeError:
+        except (RuntimeError, ValueError):
             ProblemWithFit = "Power law fit function did not converge properly, change function or Q range"
     
     elif SelectedFunction == "Porod":
@@ -125,7 +136,7 @@ def extendData(Q_vct, Int_wave, Err_wave, slitLength, Qstart, SelectedFunction):
             for i in range(1, NumNewPoints + 1):
                 Q_vct[DataLengths + i] = Q_vct[DataLengths] + (ExtendByQ) * (i / NumNewPoints)
                 Int_wave[DataLengths + i] = popt[0] + popt[1] / Q_vct[DataLengths + i]**4
-        except RuntimeError:
+        except (RuntimeError, ValueError):
             ProblemWithFit = "Porod fit function did not converge properly, change function or Q range"
     
     elif SelectedFunction == "PowerLaw w flat":
@@ -148,7 +159,7 @@ def extendData(Q_vct, Int_wave, Err_wave, slitLength, Qstart, SelectedFunction):
             for i in range(1, NumNewPoints + 1):
                 Q_vct[DataLengths + i] = Q_vct[DataLengths] + (ExtendByQ) * (i / NumNewPoints)
                 Int_wave[DataLengths + i] = popt[0] + popt[1] * Q_vct[DataLengths + i]**popt[2]
-        except RuntimeError:
+        except (RuntimeError, ValueError):
             ProblemWithFit = "Power Law with flat fit function did not converge properly, change function or Q range"
 
     else:

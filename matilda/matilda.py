@@ -50,14 +50,15 @@ TODO: add to each processXYZ option to force Blank if Blanks is only one and avo
 
 '''
 
-import glob as _glob
 import re
 import time
 import logging
 import datetime
 from logging.handlers import RotatingFileHandler
 import os
+import signal
 import subprocess
+import threading
 
 import h5py
 
@@ -72,7 +73,7 @@ from .hdf5code import find_matching_groups
 from .technique_detector import detect_technique
 from .reduce import CLIENT_DAEMON, provenance_for
 from .plotData import plotUSAXSResults, plotSWAXSResults, plotTuneResults
-from .config import SITE_CONFIG, ensure_config_file, config_path, resolve_image_path
+from .config import SITE_CONFIG, CONFIG_PROBLEMS, ensure_config_file, config_path, resolve_image_path
 
 
 # Site settings come from ~/.matilda/config.json (matilda.config); without
@@ -108,6 +109,78 @@ _MAX_TRACKED_FILES = 100
 _MAX_TOOL_ATTEMPTS = 3
 # Tracker value for a job that succeeded (a failed one stores its attempt count).
 _JOB_DONE = None
+# Timeout of one external-tool run (pynika, pyirena, merge), seconds.
+_TOOL_TIMEOUT_S = 300
+# Per-plan reduction tracker size: must exceed the scan look-back window.
+_MAX_TRACKED_SCANS = 1000
+
+# Set by SIGTERM (systemctl stop/restart): the daemon finishes the file it is
+# writing and exits at the next check instead of dying mid-write (D10).
+_STOP = threading.Event()
+
+
+def _request_stop(signum, frame):
+    """SIGTERM handler: first signal asks for a clean stop, a second one forces it."""
+    if _STOP.is_set():
+        raise KeyboardInterrupt
+    logging.info(f"Signal {signum} received; stopping after the current file.")
+    _STOP.set()
+
+
+def _check_stop():
+    """Raise KeyboardInterrupt (handled in main) once a stop was requested."""
+    if _STOP.is_set():
+        raise KeyboardInterrupt
+
+
+def _kill_process_group(proc):
+    """Terminate *proc* and everything it started (conda run's child too)."""
+    try:
+        if os.name == "posix":
+            os.killpg(proc.pid, signal.SIGTERM)
+        else:
+            proc.terminate()
+        proc.wait(timeout=5)
+    except (ProcessLookupError, subprocess.TimeoutExpired):
+        pass
+    except Exception as e:
+        logging.debug(f"terminate failed: {e}")
+    if proc.poll() is None:
+        try:
+            if os.name == "posix":
+                os.killpg(proc.pid, signal.SIGKILL)
+            else:
+                proc.kill()
+        except ProcessLookupError:
+            pass
+
+
+def _run_tool(cmd, timeout=_TOOL_TIMEOUT_S):
+    """Run an external tool; return (returncode, stderr).
+
+    The tool runs in its own process group, so on timeout (or a stop request)
+    the Python that ``conda run`` started is killed as well, not only conda
+    (D6).  Raises subprocess.TimeoutExpired on timeout and KeyboardInterrupt
+    on a stop request.
+    """
+    kwargs = dict(stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    if os.name == "posix":
+        kwargs["start_new_session"] = True
+    proc = subprocess.Popen(cmd, **kwargs)
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            _, err = proc.communicate(timeout=1.0)
+            return proc.returncode, err or ""
+        except subprocess.TimeoutExpired:
+            if _STOP.is_set() or time.monotonic() > deadline:
+                _kill_process_group(proc)
+                try:
+                    proc.communicate(timeout=5)
+                except Exception:
+                    pass
+                _check_stop()
+                raise subprocess.TimeoutExpired(cmd, timeout)
 
 
 def _remember_file(tracked, key, maxlen=_MAX_TRACKED_FILES, value=_JOB_DONE):
@@ -133,14 +206,14 @@ def _job_settled(tracked, key):
     return state is _JOB_DONE or state >= _MAX_TOOL_ATTEMPTS
 
 
-def _record_job(tracked, key, success, label):
-    """Record the outcome of one external-tool attempt for *key*."""
+def _record_job(tracked, key, success, label, maxlen=_MAX_TRACKED_FILES):
+    """Record the outcome of one attempt (external tool or reduction) for *key*."""
     if success:
-        _remember_file(tracked, key)
+        _remember_file(tracked, key, maxlen=maxlen)
         return
     previous = tracked.get(key, 0)
     attempts = (previous if isinstance(previous, int) else 0) + 1
-    _remember_file(tracked, key, value=attempts)
+    _remember_file(tracked, key, maxlen=maxlen, value=attempts)
     if attempts >= _MAX_TOOL_ATTEMPTS:
         logging.error(f"{label}: failed {attempts} times; not retrying this session.")
 
@@ -165,6 +238,9 @@ _CALIBRANT_PATTERN = re.compile(r'agbehenatelab6', re.IGNORECASE)
 NumberOfDaysToLookBack = SITE_CONFIG['days_to_look_back']  # Number of days to look back for scans
 NumberOfDaysToLookBackBlanks = SITE_CONFIG['days_to_look_back_blanks']  # Number of days to look back for blanks
 NumberOfImagesInGraphs = SITE_CONFIG['images_in_graphs']  # Number of images to show in the graphs
+# How many recent scans per plan the daemon checks for unreduced files each
+# cycle (D1).  Never fewer than the plotted ones.
+NumberOfScansToCheck = max(SITE_CONFIG['scans_to_check'], NumberOfImagesInGraphs)
 
 #recalculateAllData = False  # Set to True to recalculate all data, False to use existing data
     
@@ -185,12 +261,16 @@ def _setup_logging():
     log_file = os.path.join(log_dir, 'matilda.log')
     # Rotating log: 1 MB per file, 3 backups → max 4 MB total on disk.
     handler = RotatingFileHandler(log_file, maxBytes=1_000_000, backupCount=3)
+    # force=True: an earlier logging call (e.g. at import) may already have
+    # installed a stderr handler, which would make basicConfig a no-op and
+    # leave matilda.log empty (D8).
     logging.basicConfig(
         handlers=[handler],
         level=logging.INFO,
         #level=logging.DEBUG,
         format='%(asctime)s - %(levelname)s - %(message)s',
-        datefmt='%Y-%m-%d %H:%M:%S'
+        datefmt='%Y-%m-%d %H:%M:%S',
+        force=True,
     )
 
 
@@ -229,19 +309,14 @@ def _runPynikaCalibration(path, filename, instrument_type, calibrated_set):
            'pynika', '--file', filepath, '--instrument', instrument_type, '--auto-fit', '--save-to-pvs']
     success = False
     try:
-        result = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            timeout=300,
-        )
-        if result.returncode == 0:
+        returncode, stderr = _run_tool(cmd)
+        if returncode == 0:
             logging.info(f"Pynika calibration succeeded for {filename}")
             success = True
         else:
             logging.error(
                 f"Pynika calibration failed for {filename} "
-                f"(exit {result.returncode}): {result.stderr.strip()}"
+                f"(exit {returncode}): {stderr.strip()}"
             )
     except subprocess.TimeoutExpired:
         logging.error(f"Pynika calibration timed out for {filename}")
@@ -250,15 +325,40 @@ def _runPynikaCalibration(path, filename, instrument_type, calibrated_set):
     _record_job(calibrated_set, file_key, success, f"Pynika calibration of {filename}")
 
 
+def _newest_calibrant(ListOfScans):
+    """Newest AgBehenateLaB6 frame in a newest-first scan list, or None."""
+    return next(((p, f) for p, f in ListOfScans if _CALIBRANT_PATTERN.search(f)), None)
+
+
 def _checkAndRunPynikaCalibration(ListOfScans, instrument_type, calibrated_set):
     """
-    Scan a list of (path, filename) tuples.  For any file whose name contains
-    'AgBehenateLaB6' (case-insensitive) that has not been calibrated yet this
-    session, run pynika calibration before data reduction proceeds.
+    Run pynika on the NEWEST 'AgBehenateLaB6' frame (case-insensitive) in the
+    newest-first *ListOfScans*, unless it was calibrated already this session,
+    before data reduction proceeds.
+
+    Only the newest frame is used: pynika pushes the geometry to EPICS PVs, so
+    an older frame (e.g. before an SDD or energy change) must never run after
+    a newer one (D3).  Frames present when the daemon starts are marked done
+    in main() without running (see _seed_calibrant), so a restart does not
+    push old geometry again.
     """
-    for scan_path, scan_filename in ListOfScans:
-        if _CALIBRANT_PATTERN.search(scan_filename):
-            _runPynikaCalibration(scan_path, scan_filename, instrument_type, calibrated_set)
+    newest = _newest_calibrant(ListOfScans)
+    if newest is not None:
+        _runPynikaCalibration(newest[0], newest[1], instrument_type, calibrated_set)
+
+
+def _seed_calibrant(ListOfScans, instrument_type, calibrated_set):
+    """At start-up: mark the newest calibrant frame already present as done.
+
+    It was most likely applied by the previous daemon run; re-running it after
+    a restart could overwrite PVs refined since.  Logged, so staff can run
+    pynika by hand if the frame arrived while the daemon was down.
+    """
+    newest = _newest_calibrant(ListOfScans)
+    if newest is not None and newest not in calibrated_set:
+        _remember_file(calibrated_set, newest)
+        logging.info(f"{instrument_type} calibrant {newest[1]} was present at start-up; "
+                     "not re-running pynika (run it by hand if it was never applied).")
 
 
 # --- pyirena auto-analysis helpers ---
@@ -297,23 +397,31 @@ def _runPyirenaAnalysis(path, filename, analyzed_set):
         return
 
     logging.info(f"Running pyirena analysis: {data_file}")
+    # fit_pyirena catches its own errors: it returns None, or a dict whose
+    # 'results' hold None (or {'success': False}) for a tool that failed, and
+    # the process exits 0 either way.  The snippet turns any failure into a
+    # non-zero exit code (D5).
     python_snippet = (
-        "from pyirena.batch import fit_pyirena; "
-        f"fit_pyirena({data_file!r}, {config_file!r}, "
-        "save_to_nexus=True, with_uncertainty=False, n_mc_runs=10)"
+        "import sys; from pyirena.batch import fit_pyirena; "
+        f"r = fit_pyirena({data_file!r}, {config_file!r}, "
+        "save_to_nexus=True, with_uncertainty=False, n_mc_runs=10); "
+        "res = (r.get('results') or {}) if isinstance(r, dict) else {}; "
+        "ok = bool(res) and all(v and not (isinstance(v, dict) and v.get('success') is False) "
+        "for v in res.values()); "
+        "sys.exit(0 if ok else 1)"
     )
     cmd = [CONDA_EXECUTABLE, 'run', '--no-capture-output', '-p', PYIRENA_CONDA_ENV_PATH,
            'python', '-c', python_snippet]
     success = False
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
-        if result.returncode == 0:
+        returncode, stderr = _run_tool(cmd)
+        if returncode == 0:
             logging.info(f"Pyirena analysis succeeded for {filename}")
             success = True
         else:
             logging.error(
                 f"Pyirena analysis failed for {filename} "
-                f"(exit {result.returncode}): {result.stderr.strip()}"
+                f"(exit {returncode}): {stderr.strip()}"
             )
     except subprocess.TimeoutExpired:
         logging.error(f"Pyirena analysis timed out for {filename}")
@@ -393,12 +501,19 @@ def _find_matching_partner(path, filename, partner_suffix):
     if not os.path.isdir(partner_folder):
         return None
 
-    # Glob for HDF5 files matching the same prefix and scan number.
-    # Only consider .h5, .hdf, .hdf5 extensions — exclude images (.jpg, .tiff, etc.).
-    matches = []
-    for ext in ('h5', 'hdf', 'hdf5'):
-        pattern = os.path.join(partner_folder, f"{prefix}_*_{scan_number}.{ext}")
-        matches.extend(_glob.glob(pattern))
+    # HDF5 files with the same (prefix, scan number) key.  Listing and
+    # comparing keys (instead of a glob pattern) also matches two-part names
+    # such as Water_0045, and is safe for '[' or '?' in sample names (D9).
+    # Only .h5, .hdf, .hdf5 — exclude images (.jpg, .tiff, etc.).
+    try:
+        candidates = sorted(os.listdir(partner_folder))
+    except OSError:
+        return None
+    matches = [
+        os.path.join(partner_folder, name) for name in candidates
+        if os.path.splitext(name)[1].lower() in ('.h5', '.hdf', '.hdf5')
+        and _extract_sample_key(name) == (prefix, scan_number)
+    ]
     if not matches:
         return None
 
@@ -457,28 +572,31 @@ def _runMergeData(usaxs_path, usaxs_filename, saxs_path, saxs_filename,
     output_folder = os.path.join(
         parent_dir, os.path.basename(usaxs_path) + _MERGED_FOLDER_SUFFIX
     )
-    os.makedirs(output_folder, exist_ok=True)
-
     logging.info(f"Merging USAXS+SAXS: {usaxs_filename} + {saxs_filename}")
+    # merge_data reports failure as None or {'success': False} and exits 0;
+    # turn that into a non-zero exit code (D5).
     python_snippet = (
-        "from pyirena.batch import merge_data; "
-        f"merge_data({usaxs_file!r}, {saxs_file!r}, "
+        "import sys; from pyirena.batch import merge_data; "
+        f"r = merge_data({usaxs_file!r}, {saxs_file!r}, "
         f"config_file={config_file!r}, "
         f"output_folder={output_folder!r}, "
-        "save_to_nexus=True, verbose=True)"
+        "save_to_nexus=True, verbose=True); "
+        "sys.exit(0 if (r and (not isinstance(r, dict) or r.get('success'))) else 1)"
     )
     cmd = [CONDA_EXECUTABLE, 'run', '--no-capture-output', '-p',
            PYIRENA_CONDA_ENV_PATH, 'python', '-c', python_snippet]
     success = False
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
-        if result.returncode == 0:
+        # Inside the try, so a permission error counts as an attempt (D12).
+        os.makedirs(output_folder, exist_ok=True)
+        returncode, stderr = _run_tool(cmd)
+        if returncode == 0:
             logging.info(f"Merge succeeded: {usaxs_filename} + {saxs_filename}")
             success = True
         else:
             logging.error(
                 f"Merge failed for {usaxs_filename} + {saxs_filename} "
-                f"(exit {result.returncode}): {result.stderr.strip()}"
+                f"(exit {returncode}): {stderr.strip()}"
             )
     except subprocess.TimeoutExpired:
         logging.error(
@@ -665,13 +783,16 @@ def processUSAXSFolder(path):
 
 
 #process list of flyscans, finding the appropriate blank for each.
-def processFlyscans(ListOfScans, ListOfBlanks, recalculateAllData=False,forceFirstBlank=False):
+def processFlyscans(ListOfScans, ListOfBlanks, recalculateAllData=False, forceFirstBlank=False,
+                    outcomes=None):
     """
     Processes a list of flyscans, finding the appropriate blank for each.
     The correct blank is in the same path and has the number _XYZ
     that is smaller than the sample's number.
     forceFirstBlank=True will skip Blank selection and use the first blank in the list
     recalculateAllData=True will force reprocessing of the data, otherwise it
+    outcomes, when a dict, receives (path, filename) -> result dict, or None
+    for a scan that failed (used by the daemon's retry bookkeeping).
     """
     results=[]
     logging.info("Processing of flyscans with blanks")
@@ -679,6 +800,8 @@ def processFlyscans(ListOfScans, ListOfBlanks, recalculateAllData=False,forceFir
         logging.error("forceFirstBlank=True but ListOfBlanks is empty; cannot process any scans.")
         return results
     for scan_path, scan_filename in ListOfScans:
+        _check_stop()       # between files only; never mid-write (D10)
+        result = None
         try:
             if forceFirstBlank:
                 # Use the first blank in the list
@@ -698,11 +821,15 @@ def processFlyscans(ListOfScans, ListOfBlanks, recalculateAllData=False,forceFir
             results.append(result)
         except Exception as e:
             logging.error(f"Error processing scan {scan_filename}: {e}", exc_info=True)
+            result = None
+        if outcomes is not None:
+            outcomes[(scan_path, scan_filename)] = result
     return results
 
 
 # Process the step scan data files
-def processStepscans(ListOfScans, ListOfBlanks, recalculateAllData=False, forceFirstBlank=False):
+def processStepscans(ListOfScans, ListOfBlanks, recalculateAllData=False, forceFirstBlank=False,
+                     outcomes=None):
     """
     Process a list of USAXS step-scan files, pairing each with an appropriate blank.
 
@@ -735,6 +862,8 @@ def processStepscans(ListOfScans, ListOfBlanks, recalculateAllData=False, forceF
         logging.error("forceFirstBlank=True but ListOfBlanks is empty; cannot process any scans.")
         return results
     for scan_path, scan_filename in ListOfScans:
+        _check_stop()       # between files only; never mid-write (D10)
+        result = None
         try:
             if forceFirstBlank:
                 # Use the first blank in the list
@@ -754,12 +883,16 @@ def processStepscans(ListOfScans, ListOfBlanks, recalculateAllData=False, forceF
             results.append(result)
         except Exception as e:
             logging.error(f"Error processing scan {scan_filename}: {e}", exc_info=True)
+            result = None
+        if outcomes is not None:
+            outcomes[(scan_path, scan_filename)] = result
     return results
 
 
 
 #process SAXS/WAXS data, finding the appropriate blank for each.
-def processADscans(ListOfScans, ListOfBlanks,recalculateAllData=False,forceFirstBlank=False):
+def processADscans(ListOfScans, ListOfBlanks, recalculateAllData=False, forceFirstBlank=False,
+                   outcomes=None):
     """
     Processes a list of SAXS/WAXS data, finding the appropriate blank for each.
     The correct blank is in the same path and has the largest number XYZ
@@ -771,6 +904,8 @@ def processADscans(ListOfScans, ListOfBlanks,recalculateAllData=False,forceFirst
         logging.error("forceFirstBlank=True but ListOfBlanks is empty; cannot process any scans.")
         return results
     for scan_path, scan_filename in ListOfScans:
+        _check_stop()       # between files only; never mid-write (D10)
+        result = None
         try:
             if forceFirstBlank:
                 # Use the first blank in the list
@@ -790,6 +925,9 @@ def processADscans(ListOfScans, ListOfBlanks,recalculateAllData=False,forceFirst
             results.append(result)
         except Exception as e:
             logging.error(f"Error processing AD scan {scan_filename}: {e}", exc_info=True)
+            result = None
+        if outcomes is not None:
+            outcomes[(scan_path, scan_filename)] = result
     return results
 
 
@@ -805,6 +943,105 @@ def extract_number_from_filename(filename):
 
 
 
+class _PlanState:
+    """Daemon bookkeeping for one Bluesky plan (Flyscan, uascan, SAXS, WAXS).
+
+    *outcome* maps (path, filename) to _JOB_DONE or the number of failed
+    reduction attempts (see _record_job), so a scan that failed is retried on
+    the next cycles (D2) and every scan in the look-back window is reduced,
+    not only the plotted ones (D1).
+    """
+
+    def __init__(self, label):
+        self.label = label
+        self.last_list = None
+        self.outcome = {}
+        self.seeded = False
+
+
+def _reduction_complete(key, result, blanks):
+    """True when a reduction result needs no retry.
+
+    A failed scan (None) is retried.  A sample reduced without a blank is
+    retried only when the blank query itself came back empty (Tiled
+    unreachable); with blanks available but none suitable, it is final.
+    """
+    if result is None:
+        return False
+    if 'blank' in key[1].lower() or blanks:
+        return True
+    calibrated = (result.get("CalibratedData") or {}).get("Intensity")
+    return calibrated is not None
+
+
+def _runPlanCycle(state, plan, processor, plot, *, calibrate=None, analyzed=None,
+                  merge_technique=None, merged=None, analyzed_merged=None):
+    """One daemon cycle for one plan: reduce, plot, pynika, pyirena, merge.
+
+    Reduces the newest NumberOfImagesInGraphs scans (cached ones are cheap
+    reads, needed for the plots) plus every older scan in the window of
+    NumberOfScansToCheck that is not settled yet.  The plot, pyirena and
+    merge steps each have their own try, so a plot failure no longer skips
+    analysis and merging (D7).
+    """
+    label = state.label
+    ListOfScans = [tuple(x) for x in FindLastScanData(plan, NumberOfScansToCheck, NumberOfDaysToLookBack)]
+    if not ListOfScans:
+        logging.info(f'No new {label} data found')
+        return
+    newest = ListOfScans[:NumberOfImagesInGraphs]
+
+    if not state.seeded:
+        # Start-up: older scans that already hold a reduced entry were handled
+        # by the previous daemon run; do not redo them or their analysis.
+        # Those without one (e.g. measured while the daemon was down) are reduced.
+        for key in ListOfScans[NumberOfImagesInGraphs:]:
+            if _has_nxcansas_entry(os.path.join(*key)):
+                _remember_file(state.outcome, key, maxlen=_MAX_TRACKED_SCANS)
+        if calibrate is not None:
+            _seed_calibrant(ListOfScans, calibrate[0], calibrate[1])
+        state.seeded = True
+
+    pending = [key for key in ListOfScans if not _job_settled(state.outcome, key)]
+    if ListOfScans == state.last_list and not pending:
+        logging.info(f'No new {label} data found')
+        return
+    state.last_list = ListOfScans
+    work = newest + [key for key in pending if key not in newest]
+
+    listOfBlanks = FindLastBlankScan(plan, path=None, NumScans=NumberOfImagesInGraphs,
+                                     lastNdays=NumberOfDaysToLookBackBlanks)
+    logging.info(f'Got list : {work}')
+    logging.info(f'Got blank list : {listOfBlanks}')
+    if calibrate is not None:
+        _checkAndRunPynikaCalibration(ListOfScans, calibrate[0], calibrate[1])
+
+    outcomes = {}
+    processor(work, listOfBlanks, outcomes=outcomes)
+    for key in work:
+        _record_job(state.outcome, key, _reduction_complete(key, outcomes.get(key), listOfBlanks),
+                    f"{label} reduction of {key[1]}", maxlen=_MAX_TRACKED_SCANS)
+
+    _check_stop()
+    results = [outcomes[key] for key in newest if outcomes.get(key) is not None]
+    try:
+        plot(results)
+    except Exception as e:
+        logging.error(f"{label} plot failed: {e}", exc_info=True)
+
+    reduced = [key for key in work if outcomes.get(key) is not None]
+    if analyzed is not None:
+        try:
+            _checkAndRunPyirenaAnalysis(reduced, analyzed)
+        except Exception as e:
+            logging.error(f"{label} pyirena analysis failed: {e}", exc_info=True)
+    if merge_technique is not None:
+        try:
+            _checkAndRunMerge(reduced, merge_technique, merged, analyzed_merged)
+        except Exception as e:
+            logging.error(f"{label} merge failed: {e}", exc_info=True)
+
+
 def main():
     """Entry point for the Matilda service (polling loop, 5 s sleep between cycles).
 
@@ -812,16 +1049,24 @@ def main():
     or directly via ``python -m matilda.matilda``.
     """
     _setup_logging()
+    # Config problems found at import (before logging was set up) go to the log now (D8).
+    for problem in CONFIG_PROBLEMS:
+        logging.warning(problem)
+    # systemctl stop/restart sends SIGTERM: finish the current file, then exit (D10).
+    try:
+        signal.signal(signal.SIGTERM, _request_stop)
+    except (ValueError, AttributeError):    # not the main thread / no SIGTERM
+        pass
     # Give the user a complete file to edit (no-op when it exists or the home
     # folder is read-only).  The values in force were read at import.
     ensure_config_file()
     logging.info(f"Matilda site config: {config_path()} "
                  f"(image path {imagePath}, Tiled catalog {SITE_CONFIG['tiled_catalog']})")
     try:
-        listofFlyscansOld=dict()
-        listofStepScansOld=dict()
-        listofSAXSOld=dict()
-        listOfWAXSOld=dict()
+        flyState = _PlanState("Flyscan")
+        stepState = _PlanState("Step scan")
+        saxsState = _PlanState("SAXS")
+        waxsState = _PlanState("WAXS")
         # Track AgBehenateLaB6 calibrant files already processed by pynika this
         # session.  Ordered dicts used as bounded FIFO sets (see _remember_file).
         # Separate trackers for SAXS and WAXS because files share the same
@@ -839,108 +1084,75 @@ def main():
         mergedUSAXSSAXSFiles = dict()
         analyzedMergedFiles = dict()
         # Track the uid list of the last-plotted tune scans per plan type so we
-        # only re-download and re-plot when a new tune scan appears.
+        # only re-download and re-plot when a new tune scan appears; a failed
+        # attempt is retried up to _MAX_TOOL_ATTEMPTS times.
         listOfTunesOld = {pn: [] for pn in TUNE_PLAN_NAMES}
+        tuneFailures = {pn: ([], 0) for pn in TUNE_PLAN_NAMES}
         while True:
             logging.info("New round of processing started at : %s", datetime.datetime.now())
 
             # Each technique block is isolated: an exception in one (plotting,
             # an unexpected file) is logged and the loop goes on, instead of
-            # ending the daemon and relying on systemd to restart it.  The
-            # "already seen" list is updated BEFORE the work, so a block that
-            # keeps failing is not re-run every cycle; it runs again when the
-            # list of scans changes.
-            logging.info("Processing the Flyscans")
-            try:
-                ListOfScans = FindLastScanData("Flyscan",NumberOfImagesInGraphs,NumberOfDaysToLookBack)
-                if ListOfScans == listofFlyscansOld or len(ListOfScans) == 0:
-                    logging.info('No new Flyscan data found')
-                else:
-                    listofFlyscansOld = ListOfScans
-                    listOfBlanks = FindLastBlankScan("Flyscan",path=None, NumScans=NumberOfImagesInGraphs, lastNdays=NumberOfDaysToLookBackBlanks)
-                    logging.info(f'Got list : {ListOfScans}')
-                    logging.info(f'Got blank list : {listOfBlanks}')
-                    results = processFlyscans(ListOfScans, listOfBlanks)
-                    plotUSAXSResults(results, imagePath, isFlyscan=True)
-                    _checkAndRunPyirenaAnalysis(ListOfScans, analyzedFlyscanFiles)
-                    _checkAndRunMerge(ListOfScans, "USAXS", mergedUSAXSSAXSFiles, analyzedMergedFiles)
-            except Exception as e:
-                logging.error(f"Flyscan block failed: {e}", exc_info=True)
-
-            logging.info("Processing the Step scans")
-            try:
-                ListOfScans = FindLastScanData("uascan",NumberOfImagesInGraphs,NumberOfDaysToLookBack)
-                if ListOfScans == listofStepScansOld or len(ListOfScans) == 0:
-                    logging.info('No new Step scans data found')
-                else:
-                    listofStepScansOld = ListOfScans
-                    listOfBlanks = FindLastBlankScan("uascan",path=None, NumScans=NumberOfImagesInGraphs, lastNdays=NumberOfDaysToLookBackBlanks)
-                    logging.info(f'Got list : {ListOfScans}')
-                    logging.info(f'Got blank list : {listOfBlanks}')
-                    results = processStepscans(ListOfScans, listOfBlanks)
-                    plotUSAXSResults(results, imagePath, isFlyscan=False)
-                    _checkAndRunPyirenaAnalysis(ListOfScans, analyzedStepFiles)
-                    _checkAndRunMerge(ListOfScans, "USAXS", mergedUSAXSSAXSFiles, analyzedMergedFiles)
-            except Exception as e:
-                logging.error(f"Step-scan block failed: {e}", exc_info=True)
-
-            #process SAXS and WAXS data
-            logging.info("Processing the SAXS")
-            try:
-                ListOfScans = FindLastScanData("SAXS",NumberOfImagesInGraphs,NumberOfDaysToLookBack)
-                if ListOfScans == listofSAXSOld or len(ListOfScans) == 0:
-                    logging.info('No new SAXS data found')
-                else:
-                    listofSAXSOld = ListOfScans
-                    listOfBlanks = FindLastBlankScan("SAXS",path=None, NumScans=NumberOfImagesInGraphs, lastNdays=NumberOfDaysToLookBackBlanks)
-                    logging.info(f'Got list : {ListOfScans}')
-                    logging.info(f'Got blank list : {listOfBlanks}')
-                    _checkAndRunPynikaCalibration(ListOfScans, "SAXS", calibratedSAXSFiles)
-                    results = processADscans(ListOfScans, listOfBlanks)
-                    plotSWAXSResults(results, imagePath, isSAXS=True)
-                    _checkAndRunPyirenaAnalysis(ListOfScans, analyzedSAXSFiles)
-                    _checkAndRunMerge(ListOfScans, "SAXS", mergedUSAXSSAXSFiles, analyzedMergedFiles)
-            except Exception as e:
-                logging.error(f"SAXS block failed: {e}", exc_info=True)
-
-            logging.info("Processing the WAXS")
-            try:
-                ListOfScans = FindLastScanData("WAXS",NumberOfImagesInGraphs,NumberOfDaysToLookBack)
-                if ListOfScans == listOfWAXSOld or len(ListOfScans) == 0:
-                    logging.info('No new WAXS data found')
-                else:
-                    listOfWAXSOld = ListOfScans
-                    listOfBlanks = FindLastBlankScan("WAXS",path=None, NumScans=NumberOfImagesInGraphs, lastNdays=NumberOfDaysToLookBackBlanks)
-                    logging.info(f'Got list : {ListOfScans}')
-                    logging.info(f'Got blank list : {listOfBlanks}')
-                    _checkAndRunPynikaCalibration(ListOfScans, "WAXS", calibratedWAXSFiles)
-                    results = processADscans(ListOfScans, listOfBlanks)
-                    plotSWAXSResults(results, imagePath, isSAXS=False)
-                    _checkAndRunPyirenaAnalysis(ListOfScans, analyzedWAXSFiles)
-            except Exception as e:
-                logging.error(f"WAXS block failed: {e}", exc_info=True)
+            # ending the daemon and relying on systemd to restart it.  Per-scan
+            # outcomes are tracked in each _PlanState: a scan that failed is
+            # retried (at most _MAX_TOOL_ATTEMPTS times), one that succeeded is
+            # not reduced again unless it is among the plotted ones.
+            for state, plan, processor, plot, extra in (
+                (flyState, "Flyscan", processFlyscans,
+                 lambda r: plotUSAXSResults(r, imagePath, isFlyscan=True),
+                 dict(analyzed=analyzedFlyscanFiles, merge_technique="USAXS")),
+                (stepState, "uascan", processStepscans,
+                 lambda r: plotUSAXSResults(r, imagePath, isFlyscan=False),
+                 dict(analyzed=analyzedStepFiles, merge_technique="USAXS")),
+                (saxsState, "SAXS", processADscans,
+                 lambda r: plotSWAXSResults(r, imagePath, isSAXS=True),
+                 dict(calibrate=("SAXS", calibratedSAXSFiles), analyzed=analyzedSAXSFiles,
+                      merge_technique="SAXS")),
+                (waxsState, "WAXS", processADscans,
+                 lambda r: plotSWAXSResults(r, imagePath, isSAXS=False),
+                 dict(calibrate=("WAXS", calibratedWAXSFiles), analyzed=analyzedWAXSFiles)),
+            ):
+                _check_stop()
+                logging.info(f"Processing the {state.label}s")
+                try:
+                    _runPlanCycle(state, plan, processor, plot,
+                                  merged=mergedUSAXSSAXSFiles,
+                                  analyzed_merged=analyzedMergedFiles, **extra)
+                except Exception as e:
+                    logging.error(f"{state.label} block failed: {e}", exc_info=True)
 
             # Process live tuning scans (tune_ar, tune_mr, tune_a2rp).
             # These have no HDF5 file; data comes from Tiled only.  Safe against
             # a missing/offline server: FindLastTuneScans returns [] and we skip.
             logging.info("Processing the Tune scans")
             for pn in TUNE_PLAN_NAMES:
+                _check_stop()
+                uidList = []
                 try:
                     tuneMeta = FindLastTuneScans(pn, NumberOfTunesToShow, NumberOfDaysToLookBackTunes)
                     uidList = [m["uid"] for m in tuneMeta]
-                    if uidList == listOfTunesOld[pn] or len(uidList) == 0:
+                    failed_list, attempts = tuneFailures[pn]
+                    gave_up = uidList == failed_list and attempts >= _MAX_TOOL_ATTEMPTS
+                    if uidList == listOfTunesOld[pn] or len(uidList) == 0 or gave_up:
                         logging.info(f'No new {pn} tune data found')
                         continue
-                    listOfTunesOld[pn] = uidList
                     results = getTuneResults(pn, NumberOfTunesToShow, NumberOfDaysToLookBackTunes)
                     plotTuneResults(results, imagePath, pn)
+                    # Remembered only after a successful plot, so a failure is
+                    # retried on the next cycle (D2).
+                    listOfTunesOld[pn] = uidList
+                    tuneFailures[pn] = ([], 0)
                 except Exception as e:
-                    logging.error(f"Tune block ({pn}) failed: {e}", exc_info=True)
+                    failed_list, attempts = tuneFailures[pn]
+                    attempts = attempts + 1 if uidList == failed_list else 1
+                    tuneFailures[pn] = (uidList, attempts)
+                    logging.error(f"Tune block ({pn}) failed (attempt {attempts}): {e}", exc_info=True)
 
             logging.info('Sleeping for 5 seconds')
-            time.sleep(5)                   #delay between tries to prevent overload 
+            _STOP.wait(5)                   #delay between tries to prevent overload
+            _check_stop()
     except KeyboardInterrupt:
-            logging.info('Keyboard interrupt')
+            logging.info('Stop requested (signal or keyboard interrupt); exiting.')
 
 
 if __name__ == "__main__":

@@ -195,15 +195,42 @@ def validate_sample_name(name: str) -> bool:
 
 @dataclass
 class SampleRow:
-    """One row in the sample table."""
+    """One row in the sample table.
+
+    ``sx`` / ``sy`` are ``None`` when the cell is empty.  A row without both
+    positions is never exported, estimated or driven to (as in Igor, where
+    an empty position cell is skipped).
+    """
     name: str = ""
-    sx: float = 0.0
-    sy: float = 0.0
+    sx: float | None = None
+    sy: float | None = None
     thickness: float = DEFAULT_THICKNESS
     usaxs: bool = True
     saxs: bool = True
     waxs: bool = True
     metadata: str = ""
+
+
+def _finite_or_none(value) -> float | None:
+    """Return *value* as a float, or None if it is None / empty / not finite."""
+    if value is None:
+        return None
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return None
+    return v if math.isfinite(v) else None
+
+
+def has_position(row: SampleRow) -> bool:
+    """True if *row* has both SX and SY (finite numbers)."""
+    return _finite_or_none(row.sx) is not None and _finite_or_none(row.sy) is not None
+
+
+def _fmt_pos(value) -> str:
+    """Table / label text for a position: '' when empty."""
+    v = _finite_or_none(value)
+    return "" if v is None else f"{v:.3f}"
 
 
 @dataclass
@@ -358,6 +385,14 @@ def generate_plate_image(plate_name: str, generic_params: dict | None = None,
 # HDF5 persistence
 # ---------------------------------------------------------------------------
 
+# Sample-plate file format version (file attribute "version", informational).
+#   3.0  sx / sy hold 0.0 where the cell was empty (empty and 0.0 were the same).
+#   3.1  adds int datasets "sx_defined" / "sy_defined" (1 = position present).
+#        sx / sy still hold 0.0 where empty, so Matilda <= 0.4 reads 3.1 files
+#        exactly as it read its own (it showed 0.0 as an empty cell).
+SAMPLE_PLATE_FILE_VERSION = "3.1"
+
+
 def _write_set_to_group(grp, ss: SampleSet) -> None:
     """Write a SampleSet to an open HDF5 group."""
     grp.attrs["name"] = ss.name
@@ -365,8 +400,10 @@ def _write_set_to_group(grp, ss: SampleSet) -> None:
     grp.attrs["saxs_all"] = int(ss.saxs_all)
     grp.attrs["waxs_all"] = int(ss.waxs_all)
     names_arr = np.array([r.name.encode() for r in ss.rows])
-    sx_arr = np.array([r.sx for r in ss.rows])
-    sy_arr = np.array([r.sy for r in ss.rows])
+    sx_vals = [_finite_or_none(r.sx) for r in ss.rows]
+    sy_vals = [_finite_or_none(r.sy) for r in ss.rows]
+    sx_arr = np.array([0.0 if v is None else v for v in sx_vals], dtype=float)
+    sy_arr = np.array([0.0 if v is None else v for v in sy_vals], dtype=float)
     th_arr = np.array([r.thickness for r in ss.rows])
     u_arr = np.array([int(r.usaxs) for r in ss.rows])
     s_arr = np.array([int(r.saxs) for r in ss.rows])
@@ -375,6 +412,8 @@ def _write_set_to_group(grp, ss: SampleSet) -> None:
     grp.create_dataset("name", data=names_arr)
     grp.create_dataset("sx", data=sx_arr)
     grp.create_dataset("sy", data=sy_arr)
+    grp.create_dataset("sx_defined", data=np.array([int(v is not None) for v in sx_vals]))
+    grp.create_dataset("sy_defined", data=np.array([int(v is not None) for v in sy_vals]))
     grp.create_dataset("thickness", data=th_arr)
     grp.create_dataset("usaxs", data=u_arr)
     grp.create_dataset("saxs", data=s_arr)
@@ -393,6 +432,23 @@ def _read_set_from_group(grp) -> SampleSet:
         item = grp.get(key)
         return item[:] if isinstance(item, h5py.Dataset) else []
 
+    def _pos(arr, mask_key, i):
+        """Position i, or None if empty.
+
+        Files with a "<axis>_defined" mask (format 3.1+) use it; older files
+        stored an empty cell as 0.0 and the editor showed 0.0 as empty, so
+        0.0 reads back as empty there.
+        """
+        if i >= len(arr):
+            return None
+        v = _finite_or_none(arr[i])
+        if v is None:
+            return None
+        mask = grp.get(mask_key)
+        if isinstance(mask, h5py.Dataset):
+            return v if i < mask.shape[0] and bool(mask[i]) else None
+        return None if v == 0.0 else v
+
     names_arr = _ds("name")
     sx_arr = _ds("sx")
     sy_arr = _ds("sy")
@@ -405,8 +461,8 @@ def _read_set_from_group(grp) -> SampleSet:
     for i in range(len(names_arr)):
         row = SampleRow(
             name=names_arr[i].decode() if hasattr(names_arr[i], "decode") else str(names_arr[i]),
-            sx=float(sx_arr[i]) if i < len(sx_arr) else 0.0,
-            sy=float(sy_arr[i]) if i < len(sy_arr) else 0.0,
+            sx=_pos(sx_arr, "sx_defined", i),
+            sy=_pos(sy_arr, "sy_defined", i),
             thickness=float(th_arr[i]) if i < len(th_arr) else DEFAULT_THICKNESS,
             usaxs=bool(u_arr[i]) if i < len(u_arr) else True,
             saxs=bool(s_arr[i]) if i < len(s_arr) else True,
@@ -429,7 +485,7 @@ def save_state_to_hdf5(path: str, sets: dict[str, SampleSet],
     timing constants, and hook function settings."""
     with h5py.File(path, "w") as f:
         f.attrs["creator"] = "Matilda SamplePlateSetup"
-        f.attrs["version"] = "3.0"
+        f.attrs["version"] = SAMPLE_PLATE_FILE_VERSION
         f.attrs["saved"] = datetime.datetime.now().isoformat()
         f.attrs["export_order"] = export_order
         f.attrs["cmd_filename"] = cmd_filename
@@ -604,20 +660,19 @@ def _write_commands_for_set(ss: SampleSet, export_order: str,
                             name_suffix: str = "") -> list[str]:
     lines = []
 
+    # A row is exported only with a name and both positions (Igor skips rows
+    # with an empty position cell).
     def usaxs_rows():
         return [r for r in ss.rows
-                if r.name and r.sx != "" and r.sy != ""
-                and (ss.usaxs_all or r.usaxs)]
+                if r.name and has_position(r) and (ss.usaxs_all or r.usaxs)]
 
     def saxs_rows():
         return [r for r in ss.rows
-                if r.name and r.sx != "" and r.sy != ""
-                and (ss.saxs_all or r.saxs)]
+                if r.name and has_position(r) and (ss.saxs_all or r.saxs)]
 
     def waxs_rows():
         return [r for r in ss.rows
-                if r.name and r.sx != "" and r.sy != ""
-                and (ss.waxs_all or r.waxs)]
+                if r.name and has_position(r) and (ss.waxs_all or r.waxs)]
 
     def fmt_usaxs(r: SampleRow):
         t = r.thickness if r.thickness > 0 else DEFAULT_THICKNESS
@@ -714,12 +769,13 @@ def estimate_run_time(ss: SampleSet, usaxs_time: float, saxs_time: float,
     """
     Returns (num_usaxs, num_saxs, num_waxs, total_minutes).
     """
+    # Same row selection as the command-file export.
     usaxs_rows = [r for r in ss.rows
-                  if r.name and (ss.usaxs_all or r.usaxs)]
+                  if r.name and has_position(r) and (ss.usaxs_all or r.usaxs)]
     saxs_rows = [r for r in ss.rows
-                 if r.name and (ss.saxs_all or r.saxs)]
+                 if r.name and has_position(r) and (ss.saxs_all or r.saxs)]
     waxs_rows = [r for r in ss.rows
-                 if r.name and (ss.waxs_all or r.waxs)]
+                 if r.name and has_position(r) and (ss.waxs_all or r.waxs)]
 
     def total_travel(rows):
         dist = 0.0
@@ -825,8 +881,8 @@ class SampleTable(QTableWidget):
         r = self.rowCount()
         self.insertRow(r)
         self.setItem(r, COL_NAME, QTableWidgetItem(row.name))
-        self.setItem(r, COL_SX, QTableWidgetItem(f"{row.sx:.3f}" if row.sx else ""))
-        self.setItem(r, COL_SY, QTableWidgetItem(f"{row.sy:.3f}" if row.sy else ""))
+        self.setItem(r, COL_SX, QTableWidgetItem(_fmt_pos(row.sx)))
+        self.setItem(r, COL_SY, QTableWidgetItem(_fmt_pos(row.sy)))
         self.setItem(r, COL_THICK, QTableWidgetItem(f"{row.thickness:.3f}"))
         for col, val in ((COL_USAXS, row.usaxs), (COL_SAXS, row.saxs), (COL_WAXS, row.waxs)):
             chk = QCheckBox()
@@ -855,8 +911,8 @@ class SampleTable(QTableWidget):
 
             rows.append(SampleRow(
                 name=txt(COL_NAME),
-                sx=num(COL_SX),
-                sy=num(COL_SY),
+                sx=_finite_or_none(txt(COL_SX)),     # empty cell -> None
+                sy=_finite_or_none(txt(COL_SY)),
                 thickness=num(COL_THICK, DEFAULT_THICKNESS),
                 usaxs=chk(COL_USAXS),
                 saxs=chk(COL_SAXS),
@@ -920,8 +976,8 @@ class SampleTable(QTableWidget):
             row = rows[r]
             ri = r + 1
             self.setItem(ri, COL_NAME, QTableWidgetItem(row.name))
-            self.setItem(ri, COL_SX, QTableWidgetItem(f"{row.sx:.3f}"))
-            self.setItem(ri, COL_SY, QTableWidgetItem(f"{row.sy:.3f}"))
+            self.setItem(ri, COL_SX, QTableWidgetItem(_fmt_pos(row.sx)))
+            self.setItem(ri, COL_SY, QTableWidgetItem(_fmt_pos(row.sy)))
             self.setItem(ri, COL_THICK, QTableWidgetItem(f"{row.thickness:.3f}"))
             for col, val in ((COL_USAXS, row.usaxs), (COL_SAXS, row.saxs), (COL_WAXS, row.waxs)):
                 chk = QCheckBox()
@@ -1319,7 +1375,7 @@ class PlateCanvas(pg.GraphicsLayoutWidget):
         font = QFont("Arial", self._current_font_size())
         spots = []
         for i, r in enumerate(rows):
-            if r.name and r.sx is not None and r.sy is not None:
+            if r.name and has_position(r):
                 color = "r" if i == current_row else "y"
                 spots.append({
                     "pos": (r.sx, r.sy),
@@ -1611,10 +1667,11 @@ class BeamlineSurveyDialog(QDialog):
         if 0 <= row < len(self._ss.rows):
             r = self._ss.rows[row]
             self._sample_lbl.setText(r.name)
-            self._sx_tbl.setText(f"{r.sx:.3f}")
-            self._sy_tbl.setText(f"{r.sy:.3f}")
-            self._sx_tar.setValue(r.sx)
-            self._sy_tar.setValue(r.sy)
+            self._sx_tbl.setText(_fmt_pos(r.sx) or "---")
+            self._sy_tbl.setText(_fmt_pos(r.sy) or "---")
+            if has_position(r):
+                self._sx_tar.setValue(r.sx)
+                self._sy_tar.setValue(r.sy)
 
     def _row_up(self):
         v = self._row_spin.value()
@@ -1693,6 +1750,9 @@ class BeamlineSurveyDialog(QDialog):
         row = self._row_spin.value()
         if 0 <= row < len(self._ss.rows):
             r = self._ss.rows[row]
+            if not has_position(r):
+                self._status_lbl.setText("Row has no SX/SY - not moving")
+                return
             self._sx_tar.setValue(r.sx)
             self._sy_tar.setValue(r.sy)
             self._move_motor(PV_SX_VAL, r.sx)

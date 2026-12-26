@@ -88,8 +88,10 @@ populate the table.
 | USAXS / SAXS / WAXS | Per-row checkboxes (overridden by the global "all" toggles in the toolbar). |
 | MetaData | Free text — written into the command file as a comment. |
 
-Empty `Sample Name` rows are **skipped** during export, so you can leave
-gaps in the table.
+Rows with an empty `Sample Name`, `X` or `Y` are **skipped** during export
+and in the run-time estimate, so you can leave gaps in the table. A row
+without both positions is never driven to by the Beamline Survey either.
+`0` is a real position; only an empty cell means "no position".
 
 ### Plate canvas (right panel)
 

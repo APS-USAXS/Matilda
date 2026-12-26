@@ -7,10 +7,14 @@ Mirrors pyirena's FileTreeWidget with additions for technique-aware
 blank assignment via a right-click context menu.
 
 Blank assignment rules:
-  - SAXS blanks must be SAXS files.
-  - WAXS blanks must be WAXS files.
-  - Flyscan / StepScan blanks are cross-compatible (both USAXS).
+  - Each blank must be a file of its own technique: Flyscan for Flyscan,
+    StepScan for StepScan, SAXS for SAXS, WAXS for WAXS.  Fly and step
+    blanks are not interchangeable (the reduction refuses the mix).
   - Files whose technique is Unknown show all four options.
+
+Folders are loaded lazily: a subfolder holds a placeholder child until it is
+expanded.  "Process All" and the automatic blank search see only the files
+already loaded in the tree, i.e. those in folders that have been expanded.
 """
 
 import os
@@ -31,6 +35,7 @@ _HDF5_EXTS = {".h5", ".hdf", ".hdf5", ".nxs"}
 _ROLE_PATH     = Qt.ItemDataRole.UserRole
 _ROLE_IS_FILE  = Qt.ItemDataRole.UserRole + 1
 _ROLE_FILENAME = Qt.ItemDataRole.UserRole + 2
+_ROLE_PLACEHOLDER = Qt.ItemDataRole.UserRole + 3   # child of a not-yet-loaded folder
 
 _SORT_MODES = ["Name", "Date modified", "Scan number", "Temperature"]
 
@@ -82,7 +87,11 @@ class FileTreeWidget(QWidget):
         return result
 
     def get_all_files(self) -> list[tuple[str, str]]:
-        """Return all visible file items (recursively, respecting filter)."""
+        """Return all visible file items (recursively, respecting filter).
+
+        Only files already loaded in the tree count; folders that have never
+        been expanded are not walked on disk.
+        """
         return self._collect_visible_files(self._tree.invisibleRootItem())
 
     def get_all_files_unfiltered(self) -> list[tuple[str, str]]:
@@ -180,6 +189,7 @@ class FileTreeWidget(QWidget):
             # Placeholder so Qt shows the expand arrow
             placeholder = QTreeWidgetItem(child, [""])
             placeholder.setData(0, _ROLE_IS_FILE, False)
+            placeholder.setData(0, _ROLE_PLACEHOLDER, True)
 
         for fname in files:
             self._add_file_item(parent_item, folder, fname)
@@ -225,10 +235,8 @@ class FileTreeWidget(QWidget):
     def _on_item_expanded(self, item: QTreeWidgetItem):
         if item.data(0, _ROLE_IS_FILE):
             return
-        # Has exactly one empty placeholder child → load real contents
-        if (item.childCount() == 1
-                and not item.child(0).data(0, _ROLE_IS_FILE)
-                and item.child(0).text(0) == ""):
+        # Has exactly one placeholder child → load real contents
+        if _is_unloaded_folder(item):
             item.takeChild(0)
             folder = item.data(0, _ROLE_PATH)
             self._populate_folder(item, folder)
@@ -277,11 +285,27 @@ class FileTreeWidget(QWidget):
         self._filter_item(self._tree.invisibleRootItem())
 
     def _filter_item(self, parent: QTreeWidgetItem) -> bool:
-        """Recursively show/hide items. Returns True if any visible child exists."""
+        """Recursively show/hide items. Returns True if any visible child exists.
+
+        A folder that has not been loaded yet (only its placeholder child) is
+        shown when no filter is set: its contents are unknown, and hiding it
+        hid whole branches whose data sit two or more levels down.  With a
+        filter set it is hidden, as nothing loaded in it can match.
+        """
         any_visible = False
         for i in range(parent.childCount()):
             child = parent.child(i)
-            if child.data(0, _ROLE_IS_FILE):
+            if child.data(0, _ROLE_PLACEHOLDER):
+                # Keep the placeholder itself visible: Qt draws the expand
+                # arrow only for items with a visible child.
+                child.setHidden(False)
+                continue
+            if _is_unloaded_folder(child):
+                visible = self._filter_re is None
+                child.setHidden(not visible)
+                if visible:
+                    any_visible = True
+            elif child.data(0, _ROLE_IS_FILE):
                 fname = child.data(0, _ROLE_FILENAME) or child.text(0)
                 visible = self._matches_filter(fname)
                 child.setHidden(not visible)
@@ -324,16 +348,8 @@ class FileTreeWidget(QWidget):
 
         menu = QMenu(self)
 
-        # Which blank options to expose depends on technique
-        if technique in ("Flyscan", "StepScan", "Unknown"):
-            self._add_blank_action(menu, "Set as Flyscan Blank",  "Flyscan",  path, fname)
-            self._add_blank_action(menu, "Set as StepScan Blank", "StepScan", path, fname)
-
-        if technique in ("SAXS", "Unknown"):
-            self._add_blank_action(menu, "Set as SAXS Blank", "SAXS", path, fname)
-
-        if technique in ("WAXS", "Unknown"):
-            self._add_blank_action(menu, "Set as WAXS Blank", "WAXS", path, fname)
+        for slot in blank_slots_for(technique):
+            self._add_blank_action(menu, f"Set as {slot} Blank", slot, path, fname)
 
         # Clear options for any technique this file is already blank for
         assigned = self._blank_techniques_for(path, fname)
@@ -399,7 +415,7 @@ class FileTreeWidget(QWidget):
         result = []
         for i in range(parent.childCount()):
             child = parent.child(i)
-            if child.isHidden():
+            if child.isHidden() or child.data(0, _ROLE_PLACEHOLDER):
                 continue
             if child.data(0, _ROLE_IS_FILE):
                 result.append((
@@ -417,6 +433,8 @@ class FileTreeWidget(QWidget):
         result = []
         for i in range(parent.childCount()):
             child = parent.child(i)
+            if child.data(0, _ROLE_PLACEHOLDER):
+                continue
             if child.data(0, _ROLE_IS_FILE):
                 result.append((
                     child.data(0, _ROLE_PATH),
@@ -425,3 +443,24 @@ class FileTreeWidget(QWidget):
             else:
                 result.extend(self._collect_all_files(child))
         return result
+
+
+_BLANK_SLOTS = ("Flyscan", "StepScan", "SAXS", "WAXS")
+
+
+def blank_slots_for(technique: str) -> tuple[str, ...]:
+    """Blank slots a file of *technique* may fill.
+
+    A file fills only its own technique's slot (fly and step blanks are not
+    interchangeable); a file of Unknown technique is offered all four.
+    """
+    if technique in _BLANK_SLOTS:
+        return (technique,)
+    return _BLANK_SLOTS
+
+
+def _is_unloaded_folder(item: QTreeWidgetItem) -> bool:
+    """True for a folder item whose only child is the lazy-load placeholder."""
+    return (not item.data(0, _ROLE_IS_FILE)
+            and item.childCount() == 1
+            and bool(item.child(0).data(0, _ROLE_PLACEHOLDER)))

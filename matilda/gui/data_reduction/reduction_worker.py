@@ -46,7 +46,8 @@ class ReductionWorker(QThread):
     file_error(filepath, error_message)
         Emitted when processing raises an exception.
     all_done()
-        Emitted after the last file (or on cancellation).
+        Emitted once when the run ends, always: after the last file, on
+        cancellation, or after an unexpected exception.
     """
 
     progress    = Signal(int, int)         # (current, total)
@@ -90,22 +91,31 @@ class ReductionWorker(QThread):
                 if self._cancelled:
                     break
 
-                filepath  = os.path.join(path, filename)
-                technique = detect_technique(path, filename)
-                params    = self._params.get(technique, {})
-                blank     = self._resolve_blank(technique, path, filename, params)
-
+                filepath = os.path.join(path, filename)
+                # Technique detection and blank selection belong to the file:
+                # an exception there is that file's error, not the end of the
+                # run (it used to escape run() and leave the GUI "busy").
                 try:
+                    technique = detect_technique(path, filename)
+                    params    = self._params.get(technique, {})
+                    blank     = self._resolve_blank(technique, path, filename, params)
                     result = self._process_one(path, filename, technique, blank, params)
                     self.file_done.emit(filepath, result, technique)
                 except Exception as exc:
-                    self.file_error.emit(filepath, str(exc))
+                    self.file_error.emit(filepath, str(exc) or type(exc).__name__)
 
                 self.progress.emit(i + 1, total)
-
-            self.all_done.emit()
+        except Exception as exc:  # pragma: no cover - last-resort guard
+            self.log_message.emit(f"ERROR: reduction run stopped: {exc}")
         finally:
             root_logger.removeHandler(handler)
+            # Always tell the GUI the run is over, whatever happened above.
+            self.all_done.emit()
+
+    @property
+    def was_cancelled(self) -> bool:
+        """True when :meth:`cancel` was called during this run."""
+        return self._cancelled
 
     # ── Private helpers ───────────────────────────────────────────────────────
 

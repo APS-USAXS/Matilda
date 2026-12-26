@@ -438,7 +438,9 @@ class _USAXSTab(_TechniqueTab):
         self._override_qmin.setToolTip(
             "Emergency override of the auto-calculated Qmin.\n"
             "Useful when blank subtraction goes bad at low Q and you want\n"
-            "to salvage data at higher Q values."
+            "to salvage data at higher Q values.\n"
+            "Stays on until unticked: it applies to every file processed\n"
+            "while it is ticked."
         )
         form.addRow("", self._override_qmin)
 
@@ -639,11 +641,14 @@ class _USAXSTab(_TechniqueTab):
 
     def reset_per_file_state(self):
         """Reset per-file display state (called when a new file is selected).
-        Qmin override is unchecked so the calculated Qmin from the new file
-        is what gets used by default (Qmin varies a lot between samples)."""
+
+        The "Override Qmin" tick is the user's choice and is left alone: it
+        used to be cleared on every selection change, so ticking it and then
+        double-clicking a file reduced that file without the override.  It
+        stays on until the user unticks it.
+        """
         super().reset_per_file_state()
         self._calculated_qmin_lbl.setText("")
-        self._override_qmin.setChecked(False)
 
 
 # ── SAXS tab ──────────────────────────────────────────────────────────────────

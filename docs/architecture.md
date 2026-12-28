@@ -284,6 +284,23 @@ and fall back to the defaults.  Standard library only.  User guide:
 
 ---
 
+### Radiation dose
+
+**`matilda/dose/`**
+Dose delivered by each calibrated reduction, written as `dose_*` keys into
+`sasprocess/sasnote` (user guide: [radiation-dose.md](radiation-dose.md);
+design: `plans/radiation_dose.md`).  `radiation_dose.py` (numpy) and
+`radiation_dose_tables.py` (numpy + lazy xraydb) are vendored byte-identical
+from pyIrena and never edited here.  `ion_chamber.py` ports Igor
+`IonChamber3.3.ipf` (flux on the sample from the FX4 I0 current).
+`sample_dose.py` reads the per-format inputs from the raw file
+(`read_raw_dose_inputs`), combines them with the reduction's T and
+thickness (`compute_dose`), and is called by the three converters through
+`add_dose_to_sample` just before `saveNXcanSAS`, after the converter's
+own r+ handle is closed.  It never raises.
+
+---
+
 ### Plotting
 
 **`matilda/plotData.py`**

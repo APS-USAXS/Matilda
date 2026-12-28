@@ -33,6 +33,7 @@ from .graph_panel import GraphPanel
 from .reduction_worker import ReductionWorker
 from .ascii_exporter import AsciiExportWorker
 from matilda.technique_detector import detect_technique
+from matilda.dose import dose_summary_text
 
 _SESSION_FILE = os.path.expanduser("~/.matilda_gui_session.json")
 _WINDOW_TITLE  = "Matilda — Data Reduction"
@@ -295,7 +296,10 @@ class MatildaReductionWindow(QMainWindow):
     def _on_file_done(self, filepath: str, result: dict, technique: str):
         fname = os.path.basename(filepath)
         path  = os.path.dirname(filepath)
-        self._status_label.setText(f"Done: {fname}  [{technique}]")
+        dose = dose_summary_text(result.get("provenance"))
+        self._status_label.setText(f"Done: {fname}  [{technique}]" + (f"  —  {dose}" if dose else ""))
+        self._status_label.setToolTip(
+            (result.get("provenance") or {}).get("dose_warnings") or "")
         self._graph.update_curves(result, technique, path=path, filename=fname)
         # Show calculated thickness in the mu label (if mu mode was used)
         cd = result.get("CalibratedData", {})

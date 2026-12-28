@@ -41,6 +41,7 @@ from .supportFunctions import empty_calibrated_data, reduction_provenance
 from .supportFunctions import normalizeByTransmission, transmissionTerms
 from .supportFunctions import loadCachedBlank, checkBlankChain, BLANK_CACHE_VERSION
 from .desmearing_methods import desmear_dispatch
+from .dose import add_dose_to_sample
 
 
 # CONFIRMED 2026-07-08 (JIL): 1e7 Hz = Joerger scaler internal clock, correct
@@ -61,7 +62,7 @@ def processStepscan(path, filename, blankPath=None, blankFilename=None, recalcul
                      transmission_override=None, qmin_override=None,
                      desmear_method='abel', gp_length_scale=0.5, gp_kernel='matern32',
                      abel_auto_smooth=True, abel_smooth_w=0.05, abel_num_mc=20,
-                     provenance_extra=None):
+                     provenance_extra=None, sample_formula=None, sample_density=None):
     """Reduce a single USAXS step-scan HDF5 file to calibrated 1-D I(Q).
 
     Structurally identical to processFlyscan() (convertFlyscan module) —
@@ -97,6 +98,10 @@ def processStepscan(path, filename, blankPath=None, blankFilename=None, recalcul
         calibrated result is written: who reduced it and why
         (``reduction_client``, ``agent_reduced``, ``reduction_note``, ...;
         see ``matilda.reduce.provenance_for``). None writes no extra keys.
+    sample_formula, sample_density : str, float or None, optional
+        Composition and bulk density for the radiation dose only (they do
+        not change I(Q)); None = the file's ``entry/sample`` values, water
+        when the file has none (``matilda.dose``).
 
     Returns
     -------
@@ -184,6 +189,9 @@ def processStepscan(path, filename, blankPath=None, blankFilename=None, recalcul
         # Ensure all changes are written and close the HDF5 file
         hdf_file.flush()
     # The 'with' statement will automatically close the file when the block ends
+    # Radiation dose of this measurement into the provenance (never raises;
+    # opens the raw file read-only, so only after our r+ handle is closed).
+    add_dose_to_sample(Sample, path, filename, formula=sample_formula, density=sample_density)
     saveNXcanSAS(Sample,path, filename)
     return Sample
 

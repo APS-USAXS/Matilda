@@ -118,6 +118,19 @@ REDUCTION_PARAMETERS: dict[str, ParamSpec] = {p.name: p for p in (
               "Express intensity per gram (needs density)."),
     ParamSpec("density", "float", None, _A,
               "Sample density for per_gram.", unit="g/cm3", nullable=True),
+    # --- radiation dose only (plans/radiation_dose.md); I(Q) does not change ---------
+    # sample_density is separate from density: per_gram wants the solid-frame
+    # density, the dose wants the bulk density in the beam (packing included),
+    # and the GUI always sends a density even when per_gram is off.
+    ParamSpec("sample_formula", "str", None, _A,
+              "Chemical formula (e.g. 'ZrO2', 'C8H8') or xraydb material name of the sample, "
+              "for the radiation dose only; None = the file's entry/sample/chemical_formula, "
+              "water (marked as assumed) when that is empty.",
+              nullable=True),
+    ParamSpec("sample_density", "float", None, _A,
+              "Bulk density of the sample in the beam, for the radiation dose only (not the "
+              "per_gram density); None = the file's entry/sample/density.",
+              unit="g/cm3", nullable=True),
     # --- Q range / points --------------------------------------------------------------
     ParamSpec("qmin_override", "float", None, _U,
               "Lowest Q kept after blank subtraction; None = found automatically.",

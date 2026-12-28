@@ -1,12 +1,13 @@
 # Radiation dose in Matilda (port from pyIrena)
 
-Status: **P0 done in pyIrena 2026-12-27 (branch `fix/todo-items`, not yet merged); M1–M5 not started.**
+Status: **P0 done in pyIrena 2026-12-27 (branch `fix/todo-items`, not yet merged); M1–M4 done 2026-12-27 (branch `feature/radiation-dose-plan`); M5 open (needs D6, Q2).**
 
 | Date | Change |
 |---|---|
 | 2026-12-27 | First draft, written from the pyIrena session that built the method. JIL decision: xraydb becomes a Matilda dependency. Open decisions D1–D5 (§7) need JIL before M2/M5. |
 | 2026-12-27 | D2, D3, D3b, D5 decided (JIL); new §4b (where each input lives, per format); water default with a guard. Q1–Q3 answered the same day (§7). |
 | 2026-12-27 | D1 decided (JIL): flux from the FX4 I0 current through the ion-chamber model of Igor `IonChamber3.3.ipf`. New §4a (Matilda-owned `ion_chamber.py`); absolute dose moves from M5 into M2. New open item D6 (cross-section systematic). |
+| 2026-12-27 | M1–M4 implemented (§8). Final key list in §8; `sample_density` parameter added next to `sample_formula`. |
 
 **Principle.** pyIrena owns the method; it is developed and validated there
 (`~/GitHub/pyirena/planning/radiation-dose/PLAN.md` §1–§10, NIST checks in
@@ -398,4 +399,78 @@ Answered / still open (recommendation in brackets):
 
 ## 8. Progress
 
-Nothing yet.
+### 2026-12-27 — M1–M4 done
+
+- **M1.** `xraydb>=4.5` in core `dependencies` (commented) and
+  `environment.yml`. `matilda/dose/` holds the two vendored files (v1.0.0,
+  copied by `sync_dose_modules.py --write --add` from pyIrena
+  `fix/todo-items`; re-run the check once that branch is merged).
+  `dose` is in the headless-subpackage guard of `tests/test_gui_qt_shim.py`.
+- **M2.** `ion_chamber.py` reproduces the §4a golden table to < 3e-6
+  (the table's own rounding). Ar-edge fix tested: N₂ unchanged, air at
+  21 keV moves by the expected 1.37×. `sample_dose.py` reads §4b inputs
+  from the raw file (read-only, opened after the converter closes its r+
+  handle) and reproduces the §5 golden numbers within 2e-4 (H₂O 2377.92 Gy
+  vs 2377.88; xraydb 4.6.2 here vs 4.5.8 in pyIrena's env).
+- **M3.** All three converters call `add_dose_to_sample` just before
+  `saveNXcanSAS`, so daemon, GUI and MCP all get it. New reduction
+  parameters `sample_formula` and `sample_density` (all techniques).
+  Units in `hdf5code.PROVENANCE_UNITS`. `ion_chamber` block in
+  `config.py`; dict-valued config keys now merge per sub-key.
+- **M4.** GUI status line (`dose 17.4 kGy (upper 26.8 kGy), water
+  assumed`, warnings in the tooltip); MCP `matilda_reduce` results get a
+  `dose` summary dict, `matilda_list_files` a one-line `dose`;
+  `docs/radiation-dose.md`, `docs/configuration.md`, `docs/service.md`,
+  `docs/mcp.md`, `docs/architecture.md`, re-reduction skill row.
+- Tests: `tests/test_dose.py` (34 tests, incl. a real FX4 fly-scan
+  reduction, the HDF5 round trip with units, and a forced dose failure
+  that leaves I(Q) bit-identical).
+
+**Final provenance keys (frozen from the first release that ships them):**
+`dose_method`, `dose_Gy`, `dose_upper_Gy`, `dose_rate_Gy_s`,
+`energy_density_J_cm3`, `dose_per_1e12_ph_mm2`,
+`dose_upper_per_1e12_ph_mm2`, `energy_density_per_1e12_ph_mm2`,
+`dose_reported_as` (`estimate` | `upper_bound` | `lower_bound`),
+`dose_composition`, `dose_composition_assumed`, `dose_density`,
+`dose_transmission`, `absorbed_share`, `fluorescence_escape_share`,
+`dose_flux_ph_s`, `dose_photons`, `dose_beam_area_mm2`, `dose_exposure_s`,
+`dose_time_source`, `dose_flux_model`, `dose_module_version`,
+`dose_warnings`, `dose_reason`.
+
+**Deviations from §4, with reasons:**
+
+- `dose_formula` dropped: `dose_composition` + `dose_composition_assumed`
+  (§4b) say the same and also cover the water default.
+- `sample_density` added: the existing `density` parameter is the
+  solid-frame density for `per_gram`, and the GUI always sends it (2.2) even
+  when per_gram is off. The dose needs the bulk density in the beam.
+- Added `dose_transmission` (on the theory path it differs from
+  `transmission_used`), `dose_density`, `dose_module_version`.
+- On the theory path (T_meas > 0.98) the fluorescence escape is computed
+  with the calculated T. `measured_dose_inputs` alone would skip it for
+  T ≥ 1, overstating the dose of a thin heavy sample by up to ~1.8×.
+- xraydb's "Elam < 500 eV" UserWarning (light-element fluorescence lines)
+  is silenced inside the dose call to keep the daemon log clean.
+
+**Observed on the test files:**
+
+- September 2026 SAXS/WAXS files carry `entry/sample/density = 1.0` as a
+  writer placeholder (as do `concentration`, `volume_fraction`). It is read
+  as given; with no formula it equals the water default, so no harm. With a
+  formula and the placeholder, only the theory path (T > 0.98) uses it, and
+  for a thin sample the dose there hardly depends on ρ. Worth making the
+  SAXS/WAXS writers write NaN when unset, as the December fly scan does.
+- December fly scan (`USAXS2026_12.h5`): N = 5.14e13 photons in 99.0 s
+  (`xray_exposure_time`), dose 15.4 kGy (upper 23.7 kGy), water assumed,
+  theory T = 0.901. With the scan intervals (90.5 s) it would be 14.1 kGy.
+
+**Still open:**
+
+- Confirm one §4a golden row against the Igor panel with N₂ (not done here;
+  the numbers come from the Python port only).
+- Check whether December SAXS/WAXS/step files carry
+  `entry/sample/exposure/xray_exposure_time` (no such files in TestData).
+- Install xraydb in the production env on usaxscontrol before deploying.
+- Formula / bulk-density entry fields in the reduction GUI (the parameters
+  exist; the GUI does not set them yet).
+- M5: per-sample running total (Q2 identity), scaler-chain flux, D6.

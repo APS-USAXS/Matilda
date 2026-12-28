@@ -87,6 +87,18 @@ DEFAULTS: dict = {
     "tune_verdict_snr_min": 5.0,
     "tune_verdict_fwhm_max_fraction": 0.5,
     "tune_verdict_edge_fraction": 0.05,
+    # I0 ion chamber, for the photon flux behind the radiation dose
+    # (matilda/dose/ion_chamber.py, plans/radiation_dose.md §4a, decision D1).
+    "ion_chamber": {
+        "gas": "N2",              # dry N2 at 1 atm (the Igor panel default is air!)
+        "active_mm": 60.0,
+        "dead_front_mm": 17.5,
+        "dead_rear_mm": 17.5,
+        "kapton_front_in": 0.001,
+        "kapton_rear_in": 0.001,
+        "air_path_mm": 0.0,
+        "dark_pA": 0.0,
+    },
 }
 
 # Written into the file next to the values (JSON has no comments).
@@ -124,6 +136,10 @@ HELP: dict = {
                                       "fraction of the scan range.",
     "tune_verdict_edge_fraction": "Tune verdict: 'bad' if the maximum lies within this "
                                   "fraction of the scan range from either end.",
+    "ion_chamber": "I0 ion chamber for the radiation-dose flux (Igor IonChamber model): gas "
+                   "(N2, He, Ar, air, CO2) at 1 atm, active and dead lengths [mm], Kapton "
+                   "windows [inch], air path chamber-to-sample [mm], dark current [pA]. "
+                   "Keys left out keep their defaults.",
 }
 
 # Keys whose value may also be null.
@@ -184,12 +200,38 @@ def load_config(path: str | None = None) -> dict:
         if key not in DEFAULTS:
             logging.warning(f"Matilda config {path}: unknown key {key!r} ignored.")
             continue
+        if isinstance(DEFAULTS[key], dict) and isinstance(value, dict):
+            cfg[key] = _merge_block(path, key, value)
+            continue
         if not _valid(key, value):
             logging.warning(f"Matilda config {path}: {key}={value!r} has the wrong type; "
                             f"using the default {DEFAULTS[key]!r}.")
             continue
         cfg[key] = value
     return cfg
+
+
+def _merge_block(path: str, key: str, value: dict) -> dict:
+    """A dict-valued key (``ion_chamber``): the file's sub-keys over the defaults.
+
+    Sub-keys left out keep their defaults; unknown sub-keys and values of the
+    wrong type are logged and ignored, like top-level keys.
+    """
+    merged = copy.deepcopy(DEFAULTS[key])
+    for sub, sub_value in value.items():
+        if sub not in merged:
+            logging.warning(f"Matilda config {path}: unknown key {key}.{sub} ignored.")
+            continue
+        default = merged[sub]
+        number = isinstance(default, (int, float)) and not isinstance(default, bool)
+        ok = (isinstance(sub_value, (int, float)) and not isinstance(sub_value, bool)
+              if number else isinstance(sub_value, type(default)))
+        if not ok:
+            logging.warning(f"Matilda config {path}: {key}.{sub}={sub_value!r} has the wrong "
+                            f"type; using the default {default!r}.")
+            continue
+        merged[sub] = sub_value
+    return merged
 
 
 def ensure_config_file(path: str | None = None) -> str | None:

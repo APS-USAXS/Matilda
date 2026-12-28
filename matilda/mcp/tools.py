@@ -20,6 +20,7 @@ from typing import Any
 from .. import config as site_config
 from ..blanks import find_blank_candidates
 from ..compare import compare_reductions as _compare
+from ..dose import dose_summary_text
 from ..instrument import check, render_markdown
 from ..instrument.tunes import tune_verdicts
 from ..reduce import parameters_for
@@ -209,6 +210,7 @@ def _summary(info) -> dict[str, Any]:
         "reduction_stale": info.reduction_stale, "blank_file": prov.get("blank_file"),
         "reduction_client": prov.get("reduction_client"),
         "agent_reduced": bool(prov.get("agent_reduced")) if "agent_reduced" in prov else None,
+        "dose": dose_summary_text(prov),
     }
 
 

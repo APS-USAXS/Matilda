@@ -44,6 +44,18 @@ conda env update -f environment.yml --prune
 pip install -e .
 ```
 
+Since the radiation dose was added (docs/radiation-dose.md), Matilda needs
+`xraydb` (pure Python, bundled SQLite; needs `sqlalchemy`). `conda env update`
+or `pip install -e .` installs it. Check it before restarting the service
+after that update:
+
+```bash
+python -c "import xraydb; print(xraydb.__version__)"
+```
+
+Without xraydb the daemon still runs and reduces; the dose then falls back to
+the tiers that need no X-ray tables, and `dose_warnings` says so.
+
 ---
 
 ## Install the systemd service (one-time)

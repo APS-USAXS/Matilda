@@ -5,6 +5,38 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [Unreleased]
+
+### Added — radiation dose per reduced measurement (2026-12-27)
+
+- Every calibrated USAXS / SAXS / WAXS reduction (daemon, GUI, MCP) records
+  the X-ray dose it delivered in `sasprocess/sasnote`: `dose_Gy`,
+  `dose_upper_Gy` (Eq. 10 bound), `dose_rate_Gy_s`, `energy_density_J_cm3`,
+  the dose per 10¹² ph/mm² for every file, and the inputs used (`dose_*`;
+  full list in `docs/radiation-dose.md`). Additive keys only; I(Q) and
+  `REDUCTION_VERSION` unchanged.
+- `matilda/dose/`: pyIrena's dose method vendored byte-identical
+  (`radiation_dose.py`, `radiation_dose_tables.py` v1.0.0, kept in step by
+  `pyirena/scripts/sync_dose_modules.py`); `ion_chamber.py`, a verbatim port
+  of Igor `IonChamber3.3.ipf` (flux from the FX4 I0 current; Ar K-edge
+  comparison fixed); `sample_dose.py`, the adapter, which never raises into
+  a reduction.
+- Composition from `entry/sample/chemical_formula` / `density`, or the new
+  reduction parameters `sample_formula` / `sample_density`. Without a
+  formula, water is assumed and marked; a sample absorbing > 2× water is
+  flagged `dose_reported_as = lower_bound`.
+- Exposure time from `entry/sample/exposure/xray_exposure_time` when
+  present, else the scan intervals (`dose_time_source`).
+- `ion_chamber` block in `~/.matilda/config.json` (N₂, 60/17.5/17.5 mm,
+  1 mil Kapton); dict-valued config keys now merge sub-key by sub-key.
+- GUI status line shows the dose after each file; MCP `matilda_reduce`
+  results carry a `dose` summary and `matilda_list_files` a one-line `dose`.
+- **New dependency `xraydb`** (core). Install it in the production env
+  before deploying (`docs/service.md`).
+- Scaler-chain files (before 2026-09-26) get the per-fluence dose only.
+
+---
+
 ## [0.4.0] — 2026-12-18
 
 ### Added — agent skills shipped with the package (2026-12-18)

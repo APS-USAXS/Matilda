@@ -52,6 +52,11 @@ dependencies = [
     "pyFAI",
     "requests",
     "scipy",
+    # Radiation dose per reduced measurement (matilda/dose/, vendored from
+    # pyIrena).  Not on the I(Q) reduction path: imported lazily, so a missing
+    # or broken xraydb only drops the composition-based dose.  Pure Python +
+    # bundled SQLite (needs sqlalchemy); no compiled code, RHEL 8 safe.
+    "xraydb>=4.5",
     # tifffile removed 2026-07: only referenced from commented-out debug code
 ]
 

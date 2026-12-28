@@ -31,6 +31,7 @@ and the `matilda-usage` skill for how to work with the user.
 | "Keep more (or less) low-Q data" | `minQMinFindRatio` (default 1.05; lower keeps more points, which may then be dominated by the blank) |
 | "More / fewer points" | `npts` (fly scans, SAXS) |
 | "Use blank X" | `blank_path`, after `matilda_find_blanks` shows it is compatible |
+| "How much dose did the sample get? It is ZrO2" | `sample_formula` (and `sample_density`, bulk g/cm³, used when T > 0.98). Changes only the dose provenance, not I(Q). Without a formula the dose assumes water, says so, and is flagged a lower bound when the sample absorbs much more than water |
 
 `matilda_describe_parameters(technique)` lists every parameter with its
 default and allowed values; anything not given keeps its default.

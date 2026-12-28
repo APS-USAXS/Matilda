@@ -129,6 +129,18 @@ PROVENANCE_UNITS = {
     'abel_smooth_w': 'ln(1/angstrom)',
     'gp_length_scale': 'decades',
     'lake_smooth_decades': 'decades',
+    # radiation dose (matilda.dose, plans/radiation_dose.md)
+    'dose_per_1e12_ph_mm2': 'Gy',
+    'dose_upper_per_1e12_ph_mm2': 'Gy',
+    'energy_density_per_1e12_ph_mm2': 'J/cm3',
+    'dose_Gy': 'Gy',
+    'dose_upper_Gy': 'Gy',
+    'energy_density_J_cm3': 'J/cm3',
+    'dose_rate_Gy_s': 'Gy/s',
+    'dose_flux_ph_s': '1/s',
+    'dose_beam_area_mm2': 'mm2',
+    'dose_exposure_s': 's',
+    'dose_density': 'g/cm3',
 }
 
 # Provenance values that readMyNXcanSAS copies back into CalibratedData, so a

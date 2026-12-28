@@ -38,6 +38,7 @@ from typing import Any
 import numpy as np
 
 from .blanks import DEFAULT_ENERGY_TOLERANCE_KEV, check_blank
+from .dose import dose_summary
 from .reduce import CLIENT_MCP, capture_warnings, check_parameters, reduce_file, resolve_blank
 from .scan_info import read_scan_info
 
@@ -56,6 +57,7 @@ class FileResult:
     status: str = "failed"                 # calibrated | uncalibrated | failed
     blank: dict[str, Any] | None = None
     provenance: dict[str, Any] = field(default_factory=dict)
+    dose: dict[str, Any] | None = None     # matilda.dose.dose_summary of the provenance
     q_range: list[float] | None = None
     n_points: int | None = None
     warnings: list[str] = field(default_factory=list)
@@ -187,6 +189,7 @@ def _summarise(result: FileResult, sample: dict) -> None:
     result.status = "calibrated" if calibrated else "uncalibrated"
     result.provenance = {k: _json_value(v) for k, v in (sample.get("provenance") or {}).items()
                          if v is not None}
+    result.dose = dose_summary(result.provenance)
     if calibrated:
         q = np.asarray(sample["CalibratedData"]["Q"], dtype=float)
         q = q[np.isfinite(q) & (q > 0)]

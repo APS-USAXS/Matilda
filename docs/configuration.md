@@ -67,12 +67,28 @@ To go back to the defaults, delete the file. The next daemon start (or
 | `tune_verdict_snr_min` | `5.0` | Tune good/bad verdict: "bad" if (peak − median of the scan edges) / spread of the edges is below this. |
 | `tune_verdict_fwhm_max_fraction` | `0.5` | Tune verdict: "bad" if the FWHM is wider than this fraction of the scan range. |
 | `tune_verdict_edge_fraction` | `0.05` | Tune verdict: "bad" if the maximum lies within this fraction of the scan range from either end. |
+| `ion_chamber` | N₂, 60/17.5/17.5 mm, 1 mil Kapton | The I0 ion chamber behind the radiation-dose flux. See [Ion chamber](#ion-chamber). |
 
 The three `tune_verdict_*` defaults are aievaluator's, so both tools give the
 same verdict for the same scan.
 
 The generated file also contains an `_about` note and a `_help` block that
 describes each key. Matilda ignores every key that starts with `_`.
+
+### Ion chamber
+
+`ion_chamber` describes the I0 ion chamber whose FX4 current gives the photon
+flux for the [radiation dose](radiation-dose.md). The model is Igor's
+`IonChamber3.3.ipf`. Sub-keys you leave out keep their defaults:
+
+| Sub-key | Default | Meaning |
+|---|---|---|
+| `gas` | `"N2"` | Fill gas at 1 atm: `N2`, `He`, `Ar`, `air` or `CO2`. The Igor panel defaults to air; ours is N₂. |
+| `active_mm` | `60.0` | Active (collecting) length, mm |
+| `dead_front_mm`, `dead_rear_mm` | `17.5` | Dead gas length before and after the active region, mm |
+| `kapton_front_in`, `kapton_rear_in` | `0.001` | Kapton window thickness, inch |
+| `air_path_mm` | `0.0` | Air between the chamber and the sample, mm (10 cm costs 0.8 % at 21 keV) |
+| `dark_pA` | `0.0` | I0 dark current subtracted from the mean current, pA |
 
 ### Scan plans
 

@@ -94,6 +94,11 @@ matilda-mcp`, `agent_reduced = 1`, `reduction_note` (the agent's reason),
 checked first: a different technique (even fly vs step scan) or counting
 chain refuses the run; a different energy is a warning in the result.
 
+Each result also carries a `dose` summary, which is the radiation dose of
+that measurement (see [radiation-dose.md](radiation-dose.md)). The
+`sample_formula` and `sample_density` parameters give the sample's chemistry
+for the dose. They do not change I(Q).
+
 ### Server settings (environment)
 
 | Variable | Meaning |

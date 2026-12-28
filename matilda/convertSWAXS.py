@@ -33,6 +33,7 @@ from .supportFunctions import read_group_to_dict, filter_nested_dict, reduction_
 from .supportNikaFunctions import convert_Nika_to_Fit2D
 from .hdf5code import saveNXcanSAS, readMyNXcanSAS
 from .hdf5code import clearAndCheckCachedReduction, AD_METADATA_KEYS
+from .dose import add_dose_to_sample
 
 # ── FX4 absolute scale ────────────────────────────────────────────────────────
 # I_scaling (/entry/Metadata/I_scaling) is the SAXS/WAXS absolute-intensity
@@ -190,9 +191,12 @@ def _build_mask(my2DRAWdata, usingWAXS, metadata_dict):
 def process2Ddata(path, filename, blankPath=None, blankFilename=None, recalculateAllData=False,
                    npts=None, thickness_override=None,
                    use_mu=False, mu=None, per_gram=False, density=None,
-                   transmission_override=None, provenance_extra=None):
+                   transmission_override=None, provenance_extra=None,
+                   sample_formula=None, sample_density=None):
     # provenance_extra: extra sasnote keys (who reduced it and why), merged into
     # the provenance of a calibrated result; see matilda.reduce.provenance_for.
+    # sample_formula / sample_density: composition and bulk density for the
+    # radiation dose only (I(Q) unchanged); None = the file's entry/sample values.
     # Open the HDF5 file and read its content, parse content in numpy arrays and dictionaries
     Filepath = os.path.join(path, filename)
     with h5py.File(Filepath, 'r+') as hdf_file:
@@ -269,6 +273,9 @@ def process2Ddata(path, filename, blankPath=None, blankFilename=None, recalculat
         hdf_file.flush()
         # The 'with' statement will automatically close the file when the block ends
     
+    # Radiation dose of this measurement into the provenance (never raises;
+    # opens the raw file read-only, so only after our r+ handle is closed).
+    add_dose_to_sample(Sample, path, filename, formula=sample_formula, density=sample_density)
     saveNXcanSAS(Sample,path, filename)
     return Sample
 

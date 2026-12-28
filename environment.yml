@@ -57,6 +57,7 @@ dependencies:
   - pyfai               # SAXS/WAXS 2D→1D azimuthal integration (conda-forge: pyfai)
   - h5py                # HDF5/NeXus file I/O
   - requests            # Tiled server REST API queries
+  - xraydb              # X-ray tables for the radiation dose (matilda/dose/)
 
   # Pin freetype + harfbuzz via conda so their shared-library ABIs are
   # consistent.  Without this, conda-forge may install a harfbuzz that was

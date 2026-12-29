@@ -2,7 +2,8 @@
 
 Matilda ships as a Python package with two GUI tools:
 
-- **matilda-gui** — interactive USAXS/SAXS/WAXS data reduction
+- **matilda-gui** — the Matilda panel, with a button for each tool below
+- **matilda-reduce** — interactive USAXS/SAXS/WAXS data reduction
 - **matilda-sample-plates** — sample-plate position editor and Bluesky command-file generator
 
 Follow the steps below from the top. Each step builds on the previous one.
@@ -108,14 +109,12 @@ The `[gui]` part adds the GUI-specific packages (PySide6 and pyqtgraph).
 # Confirm the install
 python -c "from importlib.metadata import version; print(version('Matilda'))"
 
-# Launch the data reduction GUI
+# Open the Matilda panel
 matilda-gui
-
-# Launch the sample plate setup GUI
-matilda-sample-plates
 ```
 
-If both windows open, the installation is complete.
+If the panel opens and its **Data reduction** and **Sample plates** buttons
+each open a window, the installation is complete.
 
 ---
 
@@ -143,7 +142,9 @@ environment is active:
 
 | Command | Description |
 |---|---|
-| `matilda-gui` | Interactive data reduction GUI |
+| `matilda-gui` | Matilda panel: a button for every GUI tool (the one command users need) |
+| `matilda-reduce` | Interactive data reduction GUI |
+| `matilda-scans` | Scan viewer: tune and find scans from Tiled (staff) |
 | `matilda-sample-plates` | Sample plate position editor and `.mac` file generator |
 | `matilda` | Headless polling daemon (beamline service only — not needed by end users) |
 

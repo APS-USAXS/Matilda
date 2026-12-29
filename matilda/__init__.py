@@ -125,8 +125,12 @@ matilda/gui/_qt.py
     fallback).  GUI modules import Qt names from here, never from PySide6
     directly.  Nothing on the reduction path imports matilda.gui.
 
+matilda/gui/launcher.py
+    ``matilda-gui``: panel with one button per GUI tool (``TOOLS``); each
+    tool runs in its own process.
+
 matilda/gui/data_reduction/
-    ``matilda-gui``: interactive reduction (see docs/matilda-gui.md).
+    ``matilda-reduce``: interactive reduction (see docs/matilda-gui.md).
 
 matilda/gui/sample_plate_setup.py
     ``matilda-sample-plates``: sample-plate position editor.

@@ -3,13 +3,14 @@ matilda.gui.data_reduction
 ==========================
 Interactive data-reduction GUI for USAXS/SAXS/WAXS data.
 
-Entry point: ``matilda-gui`` (see pyproject.toml).
+Entry point: ``matilda-reduce``, and the Data reduction button of the
+``matilda-gui`` panel (see pyproject.toml).
 
 Usage
 -----
 From the command line::
 
-    matilda-gui
+    matilda-reduce
 
 From Python::
 

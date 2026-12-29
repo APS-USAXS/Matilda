@@ -40,6 +40,9 @@ ALL_TECHNIQUES = (FLYSCAN, STEPSCAN, SAXS, WAXS)
 
 # reduction_client values (sasnote).  Additive: never rename one.
 CLIENT_DAEMON = "matilda-daemon"
+# Provenance value, not the shell command: after 0.4.0 the reduction GUI is
+# opened by `matilda-reduce` / the `matilda-gui` panel, but files keep this
+# value (sasnote values are never renamed, CLAUDE.md invariant 5).
 CLIENT_GUI = "matilda-gui"
 CLIENT_MCP = "matilda-mcp"
 CLIENT_CLI = "matilda-cli"

@@ -9,7 +9,8 @@ beamline staff. End users normally only need the GUIs.
 
 | Tool | Description |
 |---|---|
-| **matilda-gui** | Interactive USAXS/SAXS/WAXS data reduction. Open an HDF5 file, tune parameters, see calibrated I(Q) immediately, save back to NXcanSAS. |
+| **matilda-gui** | The Matilda panel: one button per tool below. The only command users need. |
+| **matilda-reduce** | Interactive USAXS/SAXS/WAXS data reduction. Open an HDF5 file, tune parameters, see calibrated I(Q) immediately, save back to NXcanSAS. |
 | **matilda-sample-plates** | Sample-plate position editor. Place samples on a plate image, fill in names/thicknesses, export a Bluesky `.mac` command file for the beamline. |
 | **matilda-scans** | Scan Viewer (staff). Overlay the instrument's tune and find scans from the Tiled server and follow drift over hours to days, with a warning when compared scans differ in X-ray energy. |
 | **matilda** (daemon) | Beamline service that polls the Tiled server every few seconds and reduces new data automatically. Runs only on `usaxscontrol.xray.aps.anl.gov`. |
@@ -46,7 +47,9 @@ Full step-by-step instructions (including platform notes) are in
 ```bash
 conda activate matilda
 
-matilda-gui              # data reduction GUI
+matilda-gui              # panel with a button for every tool below
+
+matilda-reduce           # data reduction GUI (or the button in matilda-gui)
 matilda-sample-plates    # sample plate setup GUI
 matilda-scans            # scan viewer: tune/find scans from Tiled (staff)
 ```
@@ -69,7 +72,8 @@ matilda-scans            # scan viewer: tune/find scans from Tiled (staff)
 
 ## Data reduction GUI — at a glance
 
-`matilda-gui` is the main tool for interactive reduction. From an HDF5
+`matilda-reduce` (the **Data reduction** button in `matilda-gui`) is the main
+tool for interactive reduction. From an HDF5
 file you can:
 
 - Detect the technique (Flyscan, StepScan, SAXS, WAXS) automatically.
@@ -169,7 +173,7 @@ matilda/                Python package
 ├── scan_data.py        Tune/find scans from Tiled for the scan viewer
 ├── plotData.py         Headless JPEG plot export
 └── gui/
-    ├── data_reduction/ matilda-gui application
+    ├── data_reduction/ matilda-reduce application
     ├── scan_viewer/    matilda-scans application
     └── sample_plate_setup.py   matilda-sample-plates application
 

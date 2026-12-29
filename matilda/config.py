@@ -99,6 +99,11 @@ DEFAULTS: dict = {
         "air_path_mm": 0.0,
         "dark_pA": 0.0,
     },
+    # Extra folder of reference blanks for the scattering simulator
+    # (plans/scattering_simulator.md D4); "" = only the ones shipped in
+    # matilda/simulate/reference_blanks/.  A blank here overrides a shipped
+    # one with the same file name.
+    "reference_blanks_dir": "",
 }
 
 # Written into the file next to the values (JSON has no comments).
@@ -140,6 +145,9 @@ HELP: dict = {
                    "(N2, He, Ar, air, CO2) at 1 atm, active and dead lengths [mm], Kapton "
                    "windows [inch], air path chamber-to-sample [mm], dark current [pA]. "
                    "Keys left out keep their defaults.",
+    "reference_blanks_dir": "Folder with extra reference blanks (*.json) for the scattering "
+                            "simulator; empty = only the blanks shipped with Matilda. A file "
+                            "here overrides a shipped one with the same name.",
 }
 
 # Keys whose value may also be null.

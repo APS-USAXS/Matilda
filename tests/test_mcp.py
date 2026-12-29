@@ -56,6 +56,7 @@ def test_tool_groups_are_frozen():
         "review": ("matilda_compare_reductions",),
         "instrument": ("matilda_instrument_status", "matilda_fitness_report"),
         "scans": ("matilda_list_scans",),
+        "plan": ("matilda_list_reference_blanks", "matilda_simulate"),
     }
 
 
@@ -217,3 +218,143 @@ def test_skills_are_package_data():
     import tomllib
     data = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))
     assert "skills/*.md" in data["tool"]["setuptools"]["package-data"]["matilda"]
+
+
+# --- plan (scattering simulator) ---------------------------------------------------------
+
+@pytest.fixture
+def plan_files(testdata_dir, tmp_path):
+    import shutil
+    out = {}
+    for key, rel in (("blank", "TestSet/FLyscans/HeaterBlank_0060.h5"), ("model", "flyscan.h5")):
+        src = Path(testdata_dir) / rel
+        if not src.is_file():
+            pytest.skip(f"test file not available: {src}")
+        shutil.copy(src, tmp_path / src.name)
+        out[key] = str(tmp_path / src.name)
+    return out
+
+
+@pytest.fixture
+def toy_reference(tmp_path, monkeypatch):
+    import numpy as np
+
+    from matilda.simulate import InstrumentBlank
+    site = tmp_path / "refs"
+    site.mkdir()
+    Q = np.geomspace(1e-3, 1.0, 200)
+    InstrumentBlank(technique="SAXS", energy_keV=21.0, wavelength=0.5904, Q=Q,
+                    intensity=1e-2 / Q, error=1e-4 / Q, k_per_cm=1e-3, exposure_s=10.0,
+                    date="2026-12-01T10:00:00", notes="toy SAXS").to_json(site / "toy_saxs.json")
+    cfg = tmp_path / "config.json"
+    cfg.write_text(json.dumps({"reference_blanks_dir": str(site)}))
+    monkeypatch.setenv("MATILDA_CONFIG", str(cfg))
+    return "toy_saxs"
+
+
+def test_list_reference_blanks(toy_reference):
+    out = tools.list_reference_blanks()
+    row = next(r for r in out["blanks"] if r["id"] == toy_reference)
+    assert row["technique"] == "SAXS" and row["date"].startswith("2026-12-01")
+    assert "path" not in row and out["site_folder"]
+
+
+def test_simulate_with_blank_file_and_reduced_model(plan_files):
+    out = tools.simulate(plan_files["blank"], plan_files["model"], thickness_mm=2.0)
+    json.dumps(out)
+    assert out["blank"]["technique"] == "Flyscan"
+    assert not out["model"]["slit_smeared"]                      # pinhole curve chosen
+    assert {c["curve_id"] for c in out["available_curves"]} >= {out["model"]["curve_id"]}
+    # T comes from the model file's reduction, scaled to 2 mm by Beer-Lambert
+    from matilda.simulate import load_model_curve
+    m = load_model_curve(plan_files["model"])
+    expected = m.transmission ** (2.0 / m.thickness_mm)
+    assert out["sample"]["transmission"] == pytest.approx(expected, rel=1e-4)
+    assert any("Beer-Lambert" in n for n in out["notes"])
+    assert out["sample"]["transmission_source"] == "model file"
+    assert out["q_range"]["reduction_qmin"] is not None
+    assert len(out["curves"]["as_measured"]["Q"]) <= 150
+
+
+def test_simulate_with_reference_blank_and_formula(toy_reference, tmp_path):
+    pytest.importorskip("xraydb")
+    model = tmp_path / "model.dat"
+    model.write_text("\n".join(f"{q:.6g} {1e-6 * q ** -4 + 0.1:.6g}"
+                               for q in [1e-3 * 1.05 ** i for i in range(140)]))
+    out = tools.simulate(toy_reference, str(model), thickness_mm=1.0, formula="H2O",
+                         density=1.0, n_points=40)
+    assert out["sample"]["transmission_source"] == "formula"
+    assert out["sample"]["optimum_thickness_mm"] > 10
+    assert out["blank"]["source_kind"] == "reference"
+    assert len(out["curves"]["reduced"]["Q"]) <= 40
+
+
+def test_simulate_needs_transmission_and_absolute_model(toy_reference, tmp_path):
+    import h5py
+    import numpy as np
+    model = tmp_path / "plain.dat"
+    model.write_text("0.01 10\n0.1 1\n0.5 0.1\n")
+    with pytest.raises(common.ToolError) as exc:
+        tools.simulate(toy_reference, str(model), thickness_mm=1.0)
+    assert exc.value.code == "TRANSMISSION_NEEDED"
+    arb = tmp_path / "arb.h5"
+    with h5py.File(arb, "w") as f:
+        g = f.create_group("entry/s/sasdata")
+        g.attrs["canSAS_class"] = "SASdata"
+        g["Q"] = np.geomspace(1e-3, 1, 30)
+        g["I"] = np.ones(30)
+        g["I"].attrs["units"] = "counts"
+    with pytest.raises(common.ToolError) as exc:
+        tools.simulate(toy_reference, str(arb), thickness_mm=1.0, transmission=0.9)
+    assert exc.value.code == "MODEL_UNUSABLE" and "entry/s/sasdata" in exc.value.suggestion
+    with pytest.raises(common.ToolError) as exc:
+        tools.simulate(toy_reference, str(arb), 1.0, model_curve="nope", transmission=0.9)
+    assert exc.value.code == "MODEL_UNUSABLE"
+
+
+def test_simulate_unknown_blank_lists_references(toy_reference, tmp_path):
+    with pytest.raises(common.ToolError) as exc:
+        tools.simulate("no_such_blank", str(tmp_path / "m.dat"), thickness_mm=1.0)
+    assert exc.value.code == "NOT_FOUND" and toy_reference in exc.value.suggestion
+
+
+def test_simulate_respects_data_root(plan_files, tmp_path, monkeypatch):
+    inside = tmp_path / "inside"
+    inside.mkdir()
+    monkeypatch.setenv("MATILDA_DATA_ROOT", str(inside))
+    with pytest.raises(common.PathSecurityError):
+        tools.simulate(plan_files["blank"], plan_files["model"], thickness_mm=1.0)
+
+
+def test_simulate_through_fastmcp(server, plan_files):
+    raw = asyncio.run(server.mcp.call_tool("matilda_simulate", {
+        "blank": plan_files["blank"], "model_path": plan_files["model"], "thickness_mm": 1.0,
+        "n_points": 20}))
+    content = raw[0] if isinstance(raw, tuple) else raw
+    data = json.loads(content[0].text)
+    assert "error" not in data and data["blank"]["technique"] == "Flyscan"
+    bad = asyncio.run(server.mcp.call_tool("matilda_simulate", {
+        "blank": plan_files["blank"], "model_path": plan_files["model"], "thickness_mm": -1}))
+    content = bad[0] if isinstance(bad, tuple) else bad
+    assert json.loads(content[0].text)["code"] == "BAD_ARGUMENT"
+
+
+def test_planning_skill_ships_and_forbids_invented_models():
+    text = (REPO / "matilda" / "skills" / "experiment-planning.md").read_text(encoding="utf-8")
+    assert "matilda_simulate" in text and "matilda_list_reference_blanks" in text
+    assert "never invent a model" in " ".join(text.replace("**", "").lower().split())
+
+
+def test_simulate_with_companions(toy_reference, tmp_path):
+    from matilda.simulate import list_reference_blanks
+    if "saxs_21keV_air" not in {r["id"] for r in list_reference_blanks()}:
+        pytest.skip("reference blanks not shipped")
+    model = tmp_path / "model.dat"
+    model.write_text("\n".join(f"{q:.6g} {3e-8 * q ** -4 + 0.05:.6g}"
+                               for q in [2e-5 * 1.03 ** i for i in range(420)]))
+    out = tools.simulate("saxs_21keV_air", str(model), thickness_mm=1.0, transmission=0.9,
+                         companions=True, n_points=20)
+    json.dumps(out)
+    assert {c["instrument"] for c in out["companions"]} == {"usaxs", "waxs"}
+    assert all("q_range" in c for c in out["companions"])
+    assert out["dose"] and "text" in out["dose"]

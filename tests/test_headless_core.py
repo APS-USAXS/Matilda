@@ -13,7 +13,10 @@ import os
 import pytest
 
 _PKG = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "matilda")
-CORE_MODULES = ("tiled_client.py", "scan_data.py", "scan_analysis.py")
+CORE_MODULES = ("tiled_client.py", "scan_data.py", "scan_analysis.py",
+                # scattering simulator core (plans/scattering_simulator.md): GUI and MCP front ends
+                "simulate/__init__.py", "simulate/forward.py", "simulate/instrument_blank.py",
+                "simulate/model_curve.py", "simulate/materials.py", "simulate/smearing.py")
 FORBIDDEN = ("matplotlib", "PySide6", "PyQt6", "PyQt5", "pyqtgraph", "matilda.gui")
 
 

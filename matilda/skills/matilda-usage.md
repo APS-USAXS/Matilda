@@ -65,6 +65,13 @@ instrument ready?" from live PVs, and `matilda_list_scans` shows tune-scan
 verdicts. The `usaxs-instrument` skill explains how to read those results.
 None of them change anything on the instrument.
 
+## Planning a measurement
+
+"Will my sample work on USAXS?" questions go to `matilda_simulate`
+(read-only), with a blank from `matilda_list_reference_blanks` and the
+user's model on absolute scale. The `experiment-planning` skill explains
+how. Never invent the model or the composition; ask the user.
+
 ## Conventions
 
 Q in Å⁻¹, intensity in cm⁻¹ (cm²/g when normalised per gram), NXcanSAS

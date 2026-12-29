@@ -68,6 +68,7 @@ To go back to the defaults, delete the file. The next daemon start (or
 | `tune_verdict_fwhm_max_fraction` | `0.5` | Tune verdict: "bad" if the FWHM is wider than this fraction of the scan range. |
 | `tune_verdict_edge_fraction` | `0.05` | Tune verdict: "bad" if the maximum lies within this fraction of the scan range from either end. |
 | `ion_chamber` | N₂, 60/17.5/17.5 mm, 1 mil Kapton | The I0 ion chamber behind the radiation-dose flux. See [Ion chamber](#ion-chamber). |
+| `reference_blanks_dir` | `""` | Folder with extra reference blanks (`*.json`) for the scattering simulator; empty = only the ones shipped in `matilda/simulate/reference_blanks/`. A file here overrides a shipped one with the same name. |
 
 The three `tune_verdict_*` defaults are aievaluator's, so both tools give the
 same verdict for the same scan.

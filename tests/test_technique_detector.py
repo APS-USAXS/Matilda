@@ -71,6 +71,22 @@ def test_detect_stepscan_from_content(td, tmp_path):
     assert td.detect_technique(str(tmp_path), "scan_0001.h5") == "StepScan"
 
 
+def test_detect_flyscan_from_content(td, tmp_path):
+    # any folder name: the /entry/flyScan group alone identifies a fly scan
+    fp = tmp_path / "Blank_0001.h5"
+    with h5py.File(fp, "w") as f:
+        f["/entry/flyScan/mca1"] = np.zeros(10)
+    assert td.detect_technique(str(tmp_path), "Blank_0001.h5") == "Flyscan"
+
+
+def test_stepscan_wins_over_flyscan_group(td, tmp_path):
+    fp = tmp_path / "scan_0002.h5"
+    with h5py.File(fp, "w") as f:
+        f["/entry/data/a_stage_r"] = np.zeros(10)
+        f["/entry/flyScan/mca1"] = np.zeros(10)
+    assert td.detect_technique(str(tmp_path), "scan_0002.h5") == "StepScan"
+
+
 def test_detect_flyscan_fallback_to_folder(td, tmp_path):
     folder = tmp_path / "exp_usaxs"
     folder.mkdir()

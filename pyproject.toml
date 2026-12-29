@@ -10,7 +10,7 @@ name = "Matilda"
 # also meant a shallow CI checkout or a tarball install reported a bogus
 # version into every NXcanSAS file written by hdf5code.py.
 # Bump this here, then tag the release with the matching v<version>.
-version = "0.4.0"
+version = "0.5.0"
 description = "Live data processing package for USAXS/SAXS/WAXS instrument"
 readme = "README.md"
 authors = [
@@ -137,6 +137,7 @@ matilda-gui = "matilda.gui.launcher:main"
 matilda-reduce = "matilda.gui.data_reduction:main"
 matilda-sample-plates = "matilda.gui.sample_plate_setup:run_sample_plate_setup"
 matilda-scans = "matilda.gui.scan_viewer:main"
+matilda-simulate = "matilda.gui.scattering_simulator:main"
 
 [tool.setuptools.packages.find]
 # Package matilda/ and its subpackages (gui/, gui/data_reduction/, reduction/).
@@ -147,7 +148,8 @@ namespaces = false
 [tool.setuptools.package-data]
 # The application icon is loaded by matilda/gui/icon.py through a filesystem
 # path, so it has to land next to the module in the wheel.
-matilda = ["gui/resources/*.png", "instrument/*.json", "skills/*.md"]
+matilda = ["gui/resources/*.png", "instrument/*.json", "skills/*.md",
+           "simulate/reference_blanks/*.json", "simulate/reference_blanks/*.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

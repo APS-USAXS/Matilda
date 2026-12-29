@@ -13,6 +13,7 @@ beamline staff. End users normally only need the GUIs.
 | **matilda-reduce** | Interactive USAXS/SAXS/WAXS data reduction. Open an HDF5 file, tune parameters, see calibrated I(Q) immediately, save back to NXcanSAS. |
 | **matilda-sample-plates** | Sample-plate position editor. Place samples on a plate image, fill in names/thicknesses, export a Bluesky `.mac` command file for the beamline. |
 | **matilda-scans** | Scan Viewer (staff). Overlay the instrument's tune and find scans from the Tiled server and follow drift over hours to days, with a warning when compared scans differ in X-ray energy. |
+| **matilda-simulate** | USAXS scattering simulator. Load a blank and a model on absolute scale (pyIrena Modeling / Unified fit, or a measurement) and see what USAXS, SAXS or WAXS will record: usable Q range, transmission, multiple-scattering risk. For experiment planning. |
 | **matilda** (daemon) | Beamline service that polls the Tiled server every few seconds and reduces new data automatically. Runs only on `usaxscontrol.xray.aps.anl.gov`. |
 
 ---
@@ -52,6 +53,7 @@ matilda-gui              # panel with a button for every tool below
 matilda-reduce           # data reduction GUI (or the button in matilda-gui)
 matilda-sample-plates    # sample plate setup GUI
 matilda-scans            # scan viewer: tune/find scans from Tiled (staff)
+matilda-simulate         # scattering simulator: predict a measurement from a model
 ```
 
 ---
@@ -171,10 +173,12 @@ matilda/                Python package
 ├── config.py           Site configuration (~/.matilda/config.json)
 ├── tiled_client.py     Tiled REST client (throttled, auth-ready)
 ├── scan_data.py        Tune/find scans from Tiled for the scan viewer
+├── simulate/           Scattering simulator core (blank + model → predicted measurement)
 ├── plotData.py         Headless JPEG plot export
 └── gui/
     ├── data_reduction/ matilda-reduce application
     ├── scan_viewer/    matilda-scans application
+    ├── scattering_simulator/   matilda-simulate application
     └── sample_plate_setup.py   matilda-sample-plates application
 
 docs/                   User and developer documentation

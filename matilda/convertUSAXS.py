@@ -195,6 +195,36 @@ def processStepscan(path, filename, blankPath=None, blankFilename=None, recalcul
     saveNXcanSAS(Sample,path, filename)
     return Sample
 
+def computeBlankStepscan(blankPath, blankFilename, raw_data=None):
+    """Reduce a step-scan blank in memory and return its BlankData dict.
+
+    Writes nothing: :func:`getBlankStepscan` caches the result in the blank
+    file, the scattering simulator (``matilda.simulate``) uses it read-only.
+
+    Args:
+        blankPath, blankFilename: The blank scan.
+        raw_data: ``importStepScan(blankPath, blankFilename)`` when the caller
+            already has it; None imports it here.
+    """
+    Blank = dict()
+    Blank["RawData"] = raw_data if raw_data is not None else importStepScan(blankPath, blankFilename)
+    (BlTransCounts, BlTransGain,
+     BlI0Counts, BlI0Gain) = transmissionTerms(Blank['RawData'])
+    Blank["BlankData"]= (createUPDGainsAndBkgErrArrays(Blank))
+    Blank["BlankData"].update(CorrectUPDGainsStep(Blank))       # Creates Intensity with corrected gains and background subtraction
+    Blank["BlankData"].update(calculatePDErrorStep(Blank, isBlank=True))          # Calculate UPD error, mostly the same as in Igor
+    Blank["BlankData"].update(beamCenterCorrection(Blank,useGauss=0, isBlank=True)) #Beam center correction
+    Blank["BlankData"].update({"blankname":blankFilename})      # add the name of the blank file
+    Blank["BlankData"].update({"BlTransCounts":BlTransCounts})  # add the BlTransCounts
+    Blank["BlankData"].update({"BlTransGain":BlTransGain})      # add the BlTransGain
+    Blank["BlankData"].update({"BlI0Counts":BlI0Counts})        # add the BlI0Counts
+    Blank["BlankData"].update({"BlI0Gain":BlI0Gain})            # add the BlTransGain
+    Blank["BlankData"]["BlankCacheVersion"] = BLANK_CACHE_VERSION
+    Blank["BlankData"]["chain"] = Blank["RawData"].get("chain", CHAIN_SCALER)
+    # we need to return just the BlankData part
+    return Blank["BlankData"]
+
+
 def getBlankStepscan(blankPath, blankFilename, recalculateAllData=False):
       # will reduce the blank linked as input into Igor BL_R_Int 
       # after reducing this first time, data are saved in Nexus file for subsequent use. 
@@ -208,30 +238,7 @@ def getBlankStepscan(blankPath, blankFilename, recalculateAllData=False):
             cached = loadCachedBlank(hdf_file, location, blankFilename, recalculateAllData)
             if cached is not None:
                 return cached
-            Blank = dict()
-            Blank["RawData"]=importStepScan(blankPath, blankFilename)         #import data
-            (BlTransCounts, BlTransGain,
-             BlI0Counts, BlI0Gain) = transmissionTerms(Blank['RawData'])
-            Blank["BlankData"]= (createUPDGainsAndBkgErrArrays(Blank))  
-            Blank["BlankData"].update(CorrectUPDGainsStep(Blank))       # Creates Intensity with corrected gains and background subtraction
-            Blank["BlankData"].update(calculatePDErrorStep(Blank, isBlank=True))          # Calculate UPD error, mostly the same as in Igor                
-            Blank["BlankData"].update(beamCenterCorrection(Blank,useGauss=0, isBlank=True)) #Beam center correction
-            Blank["BlankData"].update({"blankname":blankFilename})      # add the name of the blank file
-            Blank["BlankData"].update({"BlTransCounts":BlTransCounts})  # add the BlTransCounts
-            Blank["BlankData"].update({"BlTransGain":BlTransGain})      # add the BlTransGain
-            Blank["BlankData"].update({"BlI0Counts":BlI0Counts})        # add the BlI0Counts
-            Blank["BlankData"].update({"BlI0Gain":BlI0Gain})            # add the BlTransGain
-            Blank["BlankData"]["BlankCacheVersion"] = BLANK_CACHE_VERSION
-            Blank["BlankData"]["chain"] = Blank["RawData"].get("chain", CHAIN_SCALER)
-            # Blank["BlankData"].update(smooth_r_data(Blank["BlankData"]["Intensity"],     #smooth data data
-            #                                         Blank["BlankData"]["Q"], 
-            #                                         Blank["BlankData"]["UPD_gains"], 
-            #                                         Blank["BlankData"]["Error"], 
-            #                                         Blank["RawData"]["TimePerPoint"],
-            #                                         replaceNans=True )) 
-            # we need to return just the BlankData part 
-            BlankData=dict()
-            BlankData=Blank["BlankData"]
+            BlankData = computeBlankStepscan(blankPath, blankFilename)
             # Create the group and dataset for the new data inside the hdf5 file for future use. 
             save_dict_to_hdf5(BlankData, location, hdf_file)
             logging.info(f"Appended new Blank data to 'entry/blankData' in {blankFilename}.")

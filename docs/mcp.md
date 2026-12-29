@@ -8,8 +8,8 @@ follows the conventions of `pyirena-mcp` and `bernardyn-mcp`: `matilda_`
 tool prefix, stdout for the protocol, logging on stderr, failures returned
 as `{"error", "code", "suggestion"}`. Design: [`plans/mcp_server.md`](../plans/mcp_server.md).
 
-**Status:** all nine planned tools work; agent skills ship with the
-package; AIDA configures the server with `aida mcp add-matilda`.
+**Status:** all eleven tools work, the latest being the two planning tools for the
+scattering simulator; agent skills ship with the package; AIDA configures the server with `aida mcp add-matilda`.
 
 ## Install
 
@@ -71,8 +71,10 @@ variables are usually already set and the block can be left out.
 | instrument | `matilda_instrument_status(group, components, include_readings)` | Judge the instrument from live EPICS: `beam`, `energy`, `flux` or `all` (12 components). Findings carry status, message, value, limits, PVs |
 | instrument | `matilda_fitness_report()` | The front-to-back report as Markdown, with status and problems. Never written anywhere by Matilda |
 | scans | `matilda_list_scans(plans, hours, limit)` | Recent tune / find scans from Tiled: instrument centroid, FWHM, SNR, good/bad verdict and reason; warns when energies differ |
+| plan | `matilda_list_reference_blanks()` | Reference blanks for planning: technique, energy, slit length, Q range, date measured, notes |
+| plan | `matilda_simulate(blank, model_path, thickness_mm, model_curve, transmission, formula, density, exposure_s, n_points, q_unit, companions)` | Predict what USAXS / SAXS / WAXS will record for a sample from a model on absolute scale: T, μ and optimum thickness, multiple scattering, reduction Qmin and range of signal, ratio per Q decade, dose, decimated curves; `companions=true` adds the same sample on the other instruments |
 
-Only `matilda_reduce` writes. The instrument tools need Channel Access (see
+Only `matilda_reduce` writes; the planning tools read their files read-only. The instrument tools need Channel Access (see
 [instrument-checks.md](instrument-checks.md)); the scan tool needs Tiled
 (APS network or VPN).
 
@@ -99,6 +101,26 @@ that measurement (see [radiation-dose.md](radiation-dose.md)). The
 `sample_formula` and `sample_density` parameters give the sample's chemistry
 for the dose. They do not change I(Q).
 
+### Planning a measurement
+
+`matilda_simulate` is the MCP face of the USAXS scattering simulator
+([scattering-simulator.md](scattering-simulator.md)). `blank` is a reference
+id or a raw blank scan file; it fixes technique, energy and instrument.
+`model_path` is the user's model on absolute scale, typically a pyIrena
+Modeling or Unified fit result. Neither tool writes anything. There are no
+built-in models, and the instructions tell the agent never to invent a model
+or a composition. When neither `transmission` nor `formula` is given, a
+Matilda-reduced model file supplies its measured T, scaled to the requested
+thickness by Beer-Lambert (`transmission_source: "model file"`). The result
+lists `available_curves` when the file holds several.
+
+- **Dose:** `dose` is the radiation dose of the planned measurement (water
+  assumed without a formula).
+- **Companions:** `companions=true` adds a short result (Q range, ratio per
+  decade, dose) for the same blank on the other instruments. These are
+  reference blanks with the same name, or the same file in the sibling
+  `_usaxs` / `_saxs` / `_waxs` folders, which must be inside the data root.
+
 ### Server settings (environment)
 
 | Variable | Meaning |
@@ -108,7 +130,7 @@ for the dose. They do not change I(Q).
 | `MATILDA_MCP_MAX_FILES` | Most files per `matilda_reduce` call (default 20; one reduction takes about 0.5–2 s) |
 | `MATILDA_MCP_ALLOW_IN_PLACE` | `1` lets `in_place=true` reduce the originals, as the GUI does (beamline staff only) |
 
-Error codes: `BAD_ARGUMENT`, `NOTE_REQUIRED`, `TOO_MANY_FILES`,
+Error codes: `BAD_ARGUMENT`, `NOTE_REQUIRED`, `MODEL_UNUSABLE` (model not on absolute scale, smeared for a pinhole blank, or unknown curve), `TRANSMISSION_NEEDED`, `TOO_MANY_FILES`,
 `IN_PLACE_DISABLED`, `BLANK_INCOMPATIBLE`, `FILE_BUSY` (modified in the last
 10 s), `UNKNOWN_TECHNIQUE`, `REDUCTION_FAILED`, `PATH_OUTSIDE_ROOT`,
 `NOT_FOUND`, `TILED_UNREACHABLE`, `TILED_AUTH`, `DEFINITION` (bad
@@ -128,12 +150,13 @@ context) ship inside the package, in [`matilda/skills/`](../matilda/skills/):
 | `matilda-usage` | Working with a user: inspect first, agree before reducing, a note in the user's terms, compare and plot afterwards, where the copies are |
 | `usaxs-rereduction` | The physics: user request → parameter, what each setting does, symptom → cause → change, what re-reduction cannot fix. **Draft, under review** |
 | `usaxs-instrument` | Reading the instrument and tune-scan results |
+| `experiment-planning` | Will my sample work? Using `matilda_simulate`: what it needs (never invent the model), reading Q range, ratio per decade, transmission and multiple scattering. **Draft, under review** |
 
 They are package data, so a normal `pip install` has them too:
 `python -c "import matilda, os; print(os.path.join(os.path.dirname(matilda.__file__), 'skills'))"`
 prints the folder. `aida mcp add-matilda` installs `matilda-usage` and
 `usaxs-rereduction` into `~/.aida/skills/` (never overwriting a copy you
-edited); `usaxs-instrument` follows when aievaluator, which installs a
+edited); `experiment-planning` needs AIDA's installer to learn its name (an AIDA change, not done yet); `usaxs-instrument` follows when aievaluator, which installs a
 skill of the same name, is retired.
 
 ## Development

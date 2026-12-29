@@ -86,6 +86,11 @@ TOOLS: tuple[Tool, ...] = (
         "matilda.gui.scan_viewer:main",
         "Tune and find scans from Tiled; follow instrument drift (staff).",
     ),
+    Tool(
+        "USAXS scattering simulator",
+        "matilda.gui.scattering_simulator:main",
+        "Predict what USAXS / SAXS / WAXS will measure from a model and a blank.",
+    ),
 )
 
 #: How often finished tool processes are collected (ms).  Collecting them

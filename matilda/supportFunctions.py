@@ -476,6 +476,26 @@ def findProperBlankScan(scan_path, scan_filename, ListOfBlanks):
 BLANK_CACHE_VERSION = 3
 
 
+def _blank_cache_version(cached):
+    """BlankCacheVersion of a cached blank dict (0 when absent or unreadable)."""
+    try:
+        return int(np.ravel(cached.get("BlankCacheVersion", 0))[0])
+    except (TypeError, ValueError, IndexError):
+        return 0
+
+
+def readCachedBlank(hdf_file, location='entry/blankData/'):
+    """Return the blank cached at *location* if it is current, else None.
+
+    Read-only counterpart of :func:`loadCachedBlank`: it never deletes a stale
+    cache, so it works on a file opened with ``'r'``.
+    """
+    if location not in hdf_file:
+        return None
+    cached = load_dict_from_hdf5(hdf_file, location)
+    return cached if _blank_cache_version(cached) == BLANK_CACHE_VERSION else None
+
+
 def loadCachedBlank(hdf_file, location, blankFilename, recalculateAllData=False):
     """Return the blank cached at *location* if it is current, else None.
 
@@ -490,10 +510,7 @@ def loadCachedBlank(hdf_file, location, blankFilename, recalculateAllData=False)
         logging.info(f"Deleted existing group '{location}' in {blankFilename}.")
         return None
     cached = load_dict_from_hdf5(hdf_file, location)
-    try:
-        cached_version = int(np.ravel(cached.get("BlankCacheVersion", 0))[0])
-    except (TypeError, ValueError, IndexError):
-        cached_version = 0
+    cached_version = _blank_cache_version(cached)
     if cached_version == BLANK_CACHE_VERSION:
         logging.info(f"Used existing Blank data from {blankFilename}")
         return cached
@@ -519,9 +536,45 @@ def checkBlankChain(Sample):
             "They are not comparable: one is in counts, the other in picoamps.")
 
 
+def computeBlankFlyscan(blankPath, blankFilename, raw_data=None):
+    """Reduce a fly-scan blank in memory and return its BlankData dict.
+
+    Writes nothing: :func:`getBlankFlyscan` caches the result in the blank
+    file, the scattering simulator (``matilda.simulate``) uses it read-only.
+
+    Args:
+        blankPath, blankFilename: The blank scan.
+        raw_data: ``importFlyscan(blankPath, blankFilename)`` when the caller
+            already has it; None imports it here.
+    """
+    Blank = dict()
+    Blank["RawData"] = raw_data if raw_data is not None else importFlyscan(blankPath, blankFilename)
+    (BlTransCounts, BlTransGain,
+     BlI0Counts, BlI0Gain) = transmissionTerms(Blank['RawData'])
+    Blank["BlankData"]= calculatePD_Fly(Blank)                  # Creates Intensity with corrected gains and background subtraction
+    Blank["BlankData"].update({"blankname":blankFilename})      # add the name of the blank file
+    Blank["BlankData"].update({"BlTransCounts":BlTransCounts})  # add the BlTransCounts
+    Blank["BlankData"].update({"BlTransGain":BlTransGain})      # add the BlTransGain
+    Blank["BlankData"].update({"BlI0Counts":BlI0Counts})        # add the BlI0Counts
+    Blank["BlankData"].update({"BlI0Gain":BlI0Gain})            # add the BlTransGain
+    Blank["BlankData"].update(calculatePDErrorFly(Blank, isBlank=True))          # Calculate UPD error, mostly the same as in Igor
+    Blank["BlankData"].update(beamCenterCorrection(Blank,useGauss=0, isBlank=True)) #Beam center correction
+    Blank["BlankData"].update(smooth_r_data(Blank["BlankData"]["Intensity"],     #smooth data data
+                                            Blank["BlankData"]["Q"],
+                                            Blank["BlankData"]["UPD_gainsIndx"],    # range INDEX (0-4), not gain values
+                                            Blank["BlankData"]["Error"],
+                                            Blank["RawData"]["TimeInSec"],
+                                            replaceNans=True, time_base=1.0,
+                                            fx4_noise_model=Blank["RawData"].get("chain") == CHAIN_FX4))
+    Blank["BlankData"]["BlankCacheVersion"] = BLANK_CACHE_VERSION
+    Blank["BlankData"]["chain"] = Blank["RawData"].get("chain", CHAIN_SCALER)
+    # we need to return just the BlankData part
+    return Blank["BlankData"]
+
+
 def getBlankFlyscan(blankPath, blankFilename, recalculateAllData=False):
-      # will reduce the blank linked as input into Igor BL_R_Int 
-      # after reducing this first time, data are saved in Nexus file for subsequent use. 
+      # will reduce the blank linked as input into Igor BL_R_Int
+      # after reducing this first time, data are saved in Nexus file for subsequent use.
       # We get the BL_QRS and calibration data as result.
     # Open the HDF5 file in read/write mode
     location = 'entry/blankData/'
@@ -534,31 +587,8 @@ def getBlankFlyscan(blankPath, blankFilename, recalculateAllData=False):
             cached = loadCachedBlank(hdf_file, location, blankFilename, recalculateAllData)
             if cached is not None:
                 return cached
-            Blank = dict()
-            Blank["RawData"]=importFlyscan(blankPath, blankFilename)         #import data
-            (BlTransCounts, BlTransGain,
-             BlI0Counts, BlI0Gain) = transmissionTerms(Blank['RawData'])
-            Blank["BlankData"]= calculatePD_Fly(Blank)                  # Creates Intensity with corrected gains and background subtraction
-            Blank["BlankData"].update({"blankname":blankFilename})      # add the name of the blank file
-            Blank["BlankData"].update({"BlTransCounts":BlTransCounts})  # add the BlTransCounts
-            Blank["BlankData"].update({"BlTransGain":BlTransGain})      # add the BlTransGain
-            Blank["BlankData"].update({"BlI0Counts":BlI0Counts})        # add the BlI0Counts
-            Blank["BlankData"].update({"BlI0Gain":BlI0Gain})            # add the BlTransGain
-            Blank["BlankData"].update(calculatePDErrorFly(Blank, isBlank=True))          # Calculate UPD error, mostly the same as in Igor                
-            Blank["BlankData"].update(beamCenterCorrection(Blank,useGauss=0, isBlank=True)) #Beam center correction
-            Blank["BlankData"].update(smooth_r_data(Blank["BlankData"]["Intensity"],     #smooth data data
-                                                    Blank["BlankData"]["Q"],
-                                                    Blank["BlankData"]["UPD_gainsIndx"],    # range INDEX (0-4), not gain values
-                                                    Blank["BlankData"]["Error"],
-                                                    Blank["RawData"]["TimeInSec"],
-                                                    replaceNans=True, time_base=1.0,
-                                                    fx4_noise_model=Blank["RawData"].get("chain") == CHAIN_FX4))
-            Blank["BlankData"]["BlankCacheVersion"] = BLANK_CACHE_VERSION
-            Blank["BlankData"]["chain"] = Blank["RawData"].get("chain", CHAIN_SCALER)
-            # we need to return just the BlankData part 
-            BlankData=dict()
-            BlankData=Blank["BlankData"]
-            # Create the group and dataset for the new data inside the hdf5 file for future use. 
+            BlankData = computeBlankFlyscan(blankPath, blankFilename)
+            # Create the group and dataset for the new data inside the hdf5 file for future use.
             save_dict_to_hdf5(BlankData, location, hdf_file)
             logging.info(f"Appended new Blank data to 'entry/blankData' in {blankFilename}.")
             return BlankData
@@ -628,6 +658,51 @@ def normalizeByTransmission(Sample):
             }
     return result
     
+def find_usaxs_qmin_index(Q, IntRatio, FWHMSample, FWHMBlank, wavelength, minQMinFindRatio):
+    """Index of the first USAXS point kept after blank subtraction (automatic Qmin).
+
+    The largest of three limits: the sample's and the blank's rocking-curve
+    width (FWHM converted to Q, plus one point), and the first point where the
+    sample/blank ratio, damped near the beam by Igor's Q correction
+    (``1 + (Qmin_blank/Q)**3``, capped at 2), exceeds *minQMinFindRatio*. From
+    Igor (IN3_FixNegativeIntensities / Qmin selection); shared by the
+    reduction (:func:`calibrateAndSubtractFlyscan`) and the scattering
+    simulator, so the simulator predicts the Qmin the reduction will use.
+
+    Args:
+        Q: Sample Q grid [1/Å], increasing, through zero.
+        IntRatio: (sample / T_pp) / blank on *Q* (``subtract_data``). Not modified.
+        FWHMSample, FWHMBlank: Rocking-curve FWHM [degrees].
+        wavelength: [Å].
+        minQMinFindRatio: Ratio threshold (reduction parameter, default 1.05).
+
+    Returns:
+        int: Index into *Q*; ``len(Q)`` or more when no point qualifies.
+    """
+    QminSample = 4*np.pi*np.sin(np.radians(FWHMSample)/2)/wavelength
+    QminBlank = 4*np.pi*np.sin(np.radians(FWHMBlank)/2)/wavelength
+    indexSample = np.searchsorted(Q, QminSample)+1
+    indexBlank = np.searchsorted(Q, QminBlank)+1
+    # now we need to reproduce the Q correction for 1.05 from Igor. These are values from there...
+    MaxCorrection = 1
+    PowerCorrection = 3
+    QCorrection =  1 + MaxCorrection*(abs(QminBlank/Q))**PowerCorrection
+    QCorrection = np.where(QCorrection < (MaxCorrection + 1), QCorrection, MaxCorrection + 1)
+    IntRatio = IntRatio/ QCorrection  # apply the Q correction to the IntRatio (a new array)
+    #we need to set IntRatio values for points up to indexSample to 1:
+    IntRatio[:indexSample] = 1
+    # Find the first index where IntRatio > MinQMinFindRatio
+    # np.argmax returns the first index of True. If all are False, it returns 0.
+    potential_first_index = np.argmax(IntRatio > minQMinFindRatio)
+    if IntRatio[potential_first_index] > minQMinFindRatio:
+        indexRatio = potential_first_index
+    else:
+        # This means no element in IntRatio was > minQMinFindRatio (argmax returned 0 and IntRatio[0] was not > 1.03)
+        indexRatio = len(IntRatio) # Default to end of array if no such point is found
+        logging.warning(f"No points found where IntRatio > {minQMinFindRatio}. Defaulting indexRatio to end of array ({indexRatio}).")
+    return int(max(indexSample, indexBlank, indexRatio))
+
+
 def calibrateAndSubtractFlyscan(Sample, minQMinFindRatio=1.05, thickness_override=None,
                                  use_mu=False, mu=None, per_gram=False, density=None,
                                  transmission_override=None, qmin_override=None):
@@ -680,36 +755,9 @@ def calibrateAndSubtractFlyscan(Sample, minQMinFindRatio=1.05, thickness_overrid
         logging.info(f"Using transmission override {transmission_override:.4f} (measured: {MeasuredTransmission:.4f}).")
         MeasuredTransmission = float(transmission_override)
     MSAXSCorrection = MeasuredTransmission / PeakToPeakTransmission
-    QminSample = 4*np.pi*np.sin(np.radians(FWHMSample)/2)/wavelength
-    QminBlank = 4*np.pi*np.sin(np.radians(FWHMBlank)/2)/wavelength
-    indexSample = np.searchsorted(Q, QminSample)+1
-    indexBlank = np.searchsorted(Q, QminBlank)+1
-    # now we need to reproduce the Q correction for 1.05 from Igor. These are values from there... 
-    MaxCorrection = 1
-    PowerCorrection = 3
-    QCorrection =  1 + MaxCorrection*(abs(QminBlank/SMR_Qvec))**PowerCorrection
-    QCorrection = np.where(QCorrection < (MaxCorrection + 1), QCorrection, MaxCorrection + 1)
-    IntRatio = IntRatio/ QCorrection  # apply the Q correction to the IntRatio
-    #we need to set IntRatio values for points up to indexSample to 1:
-    IntRatio[:indexSample] = 1
-    #plot the IntRatio
-    # plt.plot(SMR_Qvec, IntRatio, linestyle='-')  # You can customize the marker and linestyle
-    # plt.title('Plot of IntRatio vs. Q')
-    # plt.xlabel('log(Q) [1/A]')
-    # plt.xlim((1e-5, 0.0005))
-    # plt.show()    
-    # # Find the first index where IntRatio > MinQMinFindRatio
-    # np.argmax returns the first index of True. If all are False, it returns 0.
-    potential_first_index = np.argmax(IntRatio > minQMinFindRatio)
-    if IntRatio[potential_first_index] > minQMinFindRatio:
-        indexRatio = potential_first_index
-        #print(f"First index where IntRatio > {minQMinFindRatio} is {indexRatio} with value {IntRatio[indexRatio]}.")
-    else:
-        # This means no element in IntRatio was > minQMinFindRatio (argmax returned 0 and IntRatio[0] was not > 1.03)
-        indexRatio = len(IntRatio) # Default to end of array if no such point is found
-        logging.warning(f"No points found where IntRatio > {minQMinFindRatio}. Defaulting indexRatio to end of array ({indexRatio}).")
-        
-    auto_largest_value = max(indexSample, indexBlank, indexRatio)
+    # SMR_Qvec is Q (subtract_data returns its X1 unchanged).
+    auto_largest_value = find_usaxs_qmin_index(SMR_Qvec, IntRatio, FWHMSample, FWHMBlank,
+                                               wavelength, minQMinFindRatio)
     # Capture the auto-calculated Qmin for display purposes (before any override).
     if auto_largest_value < len(SMR_Qvec):
         calculated_qmin = float(SMR_Qvec[auto_largest_value])

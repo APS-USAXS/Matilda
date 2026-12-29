@@ -34,6 +34,7 @@ TOOL_GROUPS: dict[str, tuple[str, ...]] = {
     "review": ("matilda_compare_reductions",),
     "instrument": ("matilda_instrument_status", "matilda_fitness_report"),
     "scans": ("matilda_list_scans",),
+    "plan": ("matilda_list_reference_blanks", "matilda_simulate"),
 }
 
 POLICY = PathPolicy("MATILDA")
@@ -41,6 +42,7 @@ SCAN_EXTENSIONS = (".h5", ".hdf", ".hdf5", ".nxs")
 MAX_LISTED_FILES = 500
 MAX_SCANS = 100
 DEFAULT_MAX_FILES_PER_REDUCE = 20
+SIMULATE_POINTS = (10, 1000)            # allowed range of n_points in matilda_simulate
 
 
 # --- discovery ------------------------------------------------------------------------
@@ -195,6 +197,125 @@ def list_scans(plans: list[str] | None = None, hours: float = 24.0,
         "hours": hours,
         "scans": rows,
         "warnings": _energy_warnings(rows, cfg["energy_tolerance_keV"]),
+    }
+
+
+# --- plan (scattering simulator, plans/scattering_simulator.md §8) -----------------------
+
+def list_reference_blanks() -> dict[str, Any]:
+    """The reference blanks shipped with Matilda (and in the site folder), for matilda_simulate."""
+    from ..simulate import list_reference_blanks as _list
+
+    rows = [{k: v for k, v in r.items() if k != "path"} for r in _list()]
+    site = (site_config.load_config().get("reference_blanks_dir") or "").strip() or None
+    return {
+        "n_blanks": len(rows),
+        "blanks": rows,
+        "site_folder": site,
+        "note": "Pass an id as matilda_simulate(blank=...). Any raw blank scan file (USAXS fly "
+                "or step, SAXS or WAXS) works too, for other energies or setups. Check each "
+                "blank's 'date': a reference blank stands for the instrument as it was then.",
+    }
+
+
+def simulate(blank: str, model_path: str, thickness_mm: float, model_curve: str | None = None,
+             transmission: float | None = None, formula: str | None = None,
+             density: float | None = None, exposure_s: float | None = None,
+             n_points: int = 150, q_unit: str = "1/angstrom",
+             companions: bool = False) -> dict[str, Any]:
+    """Predict what the instrument will record for a sample (read-only; writes nothing).
+
+    The blank is a reference id (:func:`list_reference_blanks`) or a blank scan
+    file; the model a file on absolute scale (pyIrena results, reduced data,
+    NXcanSAS, ASCII). With neither ``transmission`` nor ``formula``, a model
+    file that records the sample's measured transmission and thickness (a
+    Matilda reduction) supplies T, scaled to ``thickness_mm`` by Beer-Lambert.
+    ``companions`` adds the same prediction (Q range, ratio per decade, dose; no
+    curves) on the blank's companions on the other instruments.
+    """
+    from ..simulate import (
+        combined_predictions,
+        list_model_curves,
+        list_reference_blanks,
+        load_instrument_blank,
+        load_model_curve,
+        predict,
+        prepare,
+    )
+
+    lo, hi = SIMULATE_POINTS
+    if not lo <= n_points <= hi:
+        raise ValueError(f"n_points must be between {lo} and {hi}")
+    if not thickness_mm or thickness_mm <= 0:
+        raise ValueError("thickness_mm must be > 0")
+    reference_ids = {r["id"] for r in list_reference_blanks()}
+    if blank in reference_ids:
+        instrument = load_instrument_blank(blank)
+    else:
+        try:
+            blank_file = POLICY.resolve_file(blank)
+        except FileNotFoundError as exc:
+            known = ", ".join(sorted(reference_ids)) or "none installed"
+            raise ToolError("NOT_FOUND", f"'{blank}' is neither a blank file nor a reference "
+                            f"blank ({exc}).",
+                            f"Reference blanks: {known} (matilda_list_reference_blanks). Or "
+                            "give the path of a raw blank scan.") from exc
+        instrument = load_instrument_blank(str(blank_file))
+
+    model_file = str(POLICY.resolve_file(model_path))
+    curves = list_model_curves(model_file, q_unit=q_unit)
+    ids = [c.curve_id for c in curves]
+    try:
+        model = load_model_curve(model_file, model_curve, q_unit=q_unit)
+    except ValueError as exc:
+        raise ToolError("MODEL_UNUSABLE", str(exc),
+                        f"Choose model_curve from: {', '.join(ids) or 'none'}.") from exc
+
+    notes = []
+    from_model_file = False
+    if transmission is None and not formula and model.transmission and model.thickness_mm:
+        from_model_file = True
+        transmission = float(model.transmission) ** (thickness_mm / model.thickness_mm)
+        notes.append(f"Transmission from the model file's reduction: T = {model.transmission:.4g} "
+                     f"at {model.thickness_mm:g} mm, scaled to {thickness_mm:g} mm "
+                     f"(Beer-Lambert) = {transmission:.4g}.")
+    try:
+        prepared = prepare(instrument, model, model_density=density)
+    except ValueError as exc:
+        raise ToolError("MODEL_UNUSABLE", str(exc),
+                        "Use a pinhole model on absolute scale (1/cm, or cm2/g with density); "
+                        f"model_curve choices: {', '.join(ids) or 'none'}.") from exc
+    if transmission is None and not formula:
+        raise ToolError("TRANSMISSION_NEEDED",
+                        "The sample transmission is unknown.",
+                        "Give transmission (0-1), or formula plus density (g/cm3 in the beam) "
+                        "so Matilda computes it at the blank's energy. Ask the user; do not "
+                        "guess the composition.")
+    pred = predict(prepared, thickness_mm, transmission=transmission, formula=formula,
+                   density=density, exposure_s=exposure_s)
+    result = pred.summary(n_points=n_points)
+    result["notes"] = notes + result["notes"]
+    if from_model_file:
+        result["sample"]["transmission_source"] = "model file"
+    if companions:
+        def _confined(source: str):
+            if os.path.isfile(source):
+                source = str(POLICY.resolve_file(source))
+            return load_instrument_blank(source)
+        results = combined_predictions(
+            instrument, model, thickness_mm, loader=_confined,
+            preparer=lambda b, m: prepare(b, m, model_density=density), primary=pred,
+            transmission=transmission, formula=formula, density=density, exposure_s=exposure_s)
+        # Companions outside the data root fail one by one (PATH_OUTSIDE_ROOT text in 'error').
+        result["companions"] = [r.summary() for r in results if r.source != instrument.source]
+    return {
+        "blank": instrument.describe(),
+        "model": {"path": model_file, "curve_id": model.curve_id, "label": model.label,
+                  "kind": model.kind, "slit_smeared": model.is_smeared,
+                  "q_range": [float(model.Q[0]), float(model.Q[-1])],
+                  "units": model.units or None},
+        "available_curves": [c.as_dict() for c in curves],
+        **result,
     }
 
 

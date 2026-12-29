@@ -7,6 +7,109 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.5.0] — 2026-12-29
+
+### Added — scattering simulator extras: dose, pyIrena template, combined view (2026-12-29)
+
+- **Predicted dose** of the planned measurement:
+  - Shown in the GUI summary, in `Prediction.dose` and in the MCP result.
+  - Calculated by the reduction's own dose code: flux from the blank's I0
+    ion chamber, the user's composition (water when none).
+  - The planned exposure scales it; the blank's own composition is never
+    used.
+- **"pyIrena template…"** (GUI) and `write_pyirena_template` write a pyIrena
+  model-data file whose Q grid covers the blank(s). Calculate the model on it
+  in pyIrena Modeling and load it back. pyIrena's own reader accepts it.
+  pyIrena's `core/model_data.py` is vendored byte-identically for the grid.
+- **Combined view**, "USAXS + SAXS + WAXS (Q coverage)":
+  - The same sample on the blank's companions: reference blanks with the
+    same name, or the same file in the sibling `_usaxs` / `_saxs` / `_waxs`
+    folders.
+  - Plotted as the model coloured where each instrument sees it.
+  - MCP: `matilda_simulate(..., companions=true)`.
+- Formula and density are usable with an entered T (for μ, optimum thickness,
+  dose). A formula without a density is then a warning, not an error.
+- Plot fix: limits from one view no longer clamp the next view's range.
+
+### Added — reference blanks for the scattering simulator (2026-12-29)
+
+- Six reference blanks ship with Matilda, all 21 keV, 2026-12 setup, FX4
+  chain: USAXS, SAXS and WAXS, each with an air blank and with a
+  water-in-NMR-tube blank. The water blanks' notes explain that T and the
+  model are relative to the blank.
+- The GUI starts with the first reference blank loaded.
+- A pyIrena model-data template's placeholder curve (I = 1) is no longer
+  offered as a model; the models saved into the template are.
+
+### Added — scattering simulator in the MCP server (2026-12-29)
+
+- Two read-only tools, in a new "plan" group:
+  - `matilda_list_reference_blanks()`.
+  - `matilda_simulate(blank, model_path, thickness_mm, ...)` predicts what
+    USAXS / SAXS / WAXS will record from a model on absolute scale: T, μ and
+    optimum thickness, multiple scattering, reduction Qmin and range of
+    signal, ratio per Q decade, decimated curves.
+  - The blank is a reference id or a blank file. A reduced model file
+    supplies its T scaled to the new thickness when none is given.
+  - New error codes `MODEL_UNUSABLE` and `TRANSMISSION_NEEDED`.
+- The server instructions gain a PLANNING section; new skill
+  `matilda/skills/experiment-planning.md` (draft). Both forbid inventing a
+  model or a composition.
+
+### Added — USAXS scattering simulator GUI, `matilda-simulate` (2026-12-29)
+
+- New tool, also a button in the `matilda-gui` panel. Choose a reference
+  blank or a blank file, open a model (pyIrena result, reduced data, NXcanSAS
+  or ASCII), and set thickness, transmission (or formula + density) and
+  exposure. The plot recalculates on every change.
+- Two views: **as measured** (default), the blank and the predicted sample in
+  instrument units, so the effect of transmission is visible; and **reduced**,
+  the predicted I(Q) ± σ with the usable Q range shaded.
+- A summary gives T, μ and optimum thickness, multiple-scattering
+  probability, predicted Qmin and signal range, sample/blank per Q decade, and
+  warnings.
+- CSV export (`matilda.simulate.export`), plot image, session kept in
+  `~/.matilda_simulator_session.json`. User guide:
+  `docs/scattering-simulator.md`.
+- The predicted reduced USAXS data now start at the predicted reduction Qmin,
+  as the reduction's own output does.
+- The Qt shim exports `QRadioButton` and `QButtonGroup`.
+
+### Added — USAXS scattering simulator, core (2026-12-29)
+
+- `matilda.simulate` (headless): predicts what a sample will look like on
+  USAXS (fly or step scan, Si 220 or Si 440), SAXS or WAXS, from a blank (the
+  instrument) and a model on absolute scale (pyIrena Modeling / Unified fit
+  result, a reduced measurement, generic NXcanSAS, or ASCII). The forward
+  model S = T·(B + K·d·Ĩ) is the exact inverse of Matilda's reduction. Port and
+  correction of Igor `IN3M_CalculateDataFromModel`, whose `Ĩ·K/T + B + flat/T`
+  is wrong. Design: `plans/scattering_simulator.md`. GUI and MCP follow (M2, M3).
+- Diagnostics: transmission and optimum thickness from formula + density;
+  predicted reduction Qmin and range of usable signal; an uncertainty estimate;
+  multiple-scattering probability over the model's range.
+- Reference blanks (JSON) in `matilda/simulate/reference_blanks/`, made with
+  `scripts/make_reference_blank.py`; the new site setting
+  `reference_blanks_dir` adds or overrides blanks without a release.
+- Blank files are never written: the simulator reads them read-only.
+
+### Changed
+
+- Internal extractions on the reduction path, with no change in numbers. Eight
+  reductions (fly, step, SAXS, WAXS, both counting chains) were checked
+  bit-for-bit before and after.
+  - `computeBlankFlyscan` / `computeBlankStepscan` reduce a blank in memory;
+    `getBlank*` add the cache.
+  - `find_usaxs_qmin_index` is the automatic USAXS Qmin.
+  - `convertSWAXS._monitor_terms` returns the monitor and transmission readings.
+  - `readCachedBlank` reads a current blank cache read-only.
+
+### Fixed
+
+- `detect_technique` recognises a fly scan by its `/entry/flyScan` group.
+  Before, a fly scan outside a `*flyscan*` / `*_usaxs*` folder came out as
+  "Unknown". The markers it looked for (`AR_start`, `upd2`) are in no file.
+  Step-scan detection is unchanged.
+
 ### Changed — `matilda-gui` is now the Matilda panel (2026-12-28)
 
 - `matilda-gui` opens a small panel with one button per desktop tool (Data

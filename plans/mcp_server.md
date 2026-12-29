@@ -587,6 +587,11 @@ dispatcher (§4).
 
 ## 16. Progress
 
+**2026-12-29 — planning tools** (branch `feature/scattering-simulator`):
+`matilda_list_reference_blanks` and `matilda_simulate`, the read-only MCP face of the
+scattering simulator, in a new "plan" group, with the skill `experiment-planning`. Design and
+results: plans/scattering_simulator.md §8 and §13.
+
 **2026-12-18 — slice 1: read-only instrument and scan tools** (branch
 `feature/mcp-server`).
 

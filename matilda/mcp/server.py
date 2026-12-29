@@ -57,6 +57,20 @@ INSTRUCTIONS = (
     "find scans newest first with the instrument's centroid ('center'), FWHM, SNR and a "
     "good/bad verdict with its reason. Do not compare centers across an energy change; the "
     "result's 'warnings' say when that happened.\n\n"
+    "PLANNING (read-only, writes nothing): matilda_simulate(blank, model_path, thickness_mm, "
+    "...) predicts what USAXS, SAXS or WAXS will record for a sample, before it is measured. "
+    "blank: a reference id from matilda_list_reference_blanks() or a raw blank scan file; it "
+    "sets the technique, energy and instrument. model_path: the user's model of their sample "
+    "ON ABSOLUTE SCALE (a pyIrena Modeling or Unified fit result, or a reduced measurement of "
+    "a similar sample). Never invent a model or a composition: if the user has no model, say "
+    "they need one (pyIrena Modeling) and stop. Transmission: given, or formula + density "
+    "(ask the user), or taken from a reduced model file. Report q_range (reduction Qmin, "
+    "range of signal above 2 sigma), ratio_by_decade (near 1 = indistinguishable from the "
+    "blank), the transmission and optimum thickness, and multiple_scattering: above 10 % "
+    "suggest the thinner thickness it gives; when dominated_by_low_q is true the probability "
+    "is a lower bound and may be much larger. Quote the warnings. 'dose' is the radiation dose "
+    "of the planned measurement (water assumed without a formula). companions=true adds the "
+    "same sample on the other instruments, to say which technique covers which Q range.\n\n"
     "Elsewhere: arbitrary PV reads -> epics-mcp; reading reduced I(Q) arrays, plotting "
     "(pyirena_plot_iq with the original and the copy), merging USAXS with SAXS and fitting -> "
     "pyirena-mcp; publication figures -> bernardyn-mcp."
@@ -216,6 +230,48 @@ def matilda_list_scans(plans: list[str] | None = None, hours: float = 24.0,
     max_y, verdict (good / bad / unknown) and verdict_reason.
     """
     return tools.list_scans(plans, hours, limit)
+
+
+# --- plan -------------------------------------------------------------------------------
+
+@mcp.tool()
+@_guard
+def matilda_list_reference_blanks() -> dict[str, Any]:
+    """Plan: the reference blanks for matilda_simulate (read-only).
+
+    Each: id, technique (Flyscan, StepScan, SAXS, WAXS), energy_keV, slit_length (USAXS),
+    q_range, chain, date measured and notes (which setup it stands for). A raw blank scan
+    file can always be used instead.
+    """
+    return tools.list_reference_blanks()
+
+
+@mcp.tool()
+@_guard
+def matilda_simulate(blank: str, model_path: str, thickness_mm: float,
+                     model_curve: str | None = None, transmission: float | None = None,
+                     formula: str | None = None, density: float | None = None,
+                     exposure_s: float | None = None, n_points: int = 150,
+                     q_unit: str = "1/angstrom", companions: bool = False) -> dict[str, Any]:
+    """Plan: predict what the instrument will record for a sample. Read-only.
+
+    blank: reference id (matilda_list_reference_blanks) or a raw blank scan file; sets the
+    technique and energy. model_path: model or data file ON ABSOLUTE SCALE (pyIrena
+    Modeling / Unified fit, reduced NXcanSAS, Q I [sigma] ASCII with q_unit); model_curve:
+    one of available_curves (default: a pinhole model). thickness_mm. transmission (0-1), or
+    formula (e.g. 'SiO2', 'kapton') + density in the beam (g/cm3); a reduced model file
+    supplies T otherwise (scaled to thickness_mm; transmission_source 'model file').
+    exposure_s changes the uncertainties and the dose. companions: also predict on the same
+    blank on the other instruments (USAXS/SAXS/WAXS; q_range, ratio_by_decade, dose each).
+    Returns sample (T, mu,
+    optimum thickness), multiple_scattering (probability, exceeds_limit,
+    thickness_for_limit_mm, dominated_by_low_q), q_range (reduction_qmin, signal_start_q,
+    signal_end_q), ratio_by_decade, dose (of this measurement; water assumed without a
+    formula), curves (as_measured: blank and sample; reduced: I, sigma; at most n_points
+    each), warnings and notes.
+    """
+    return tools.simulate(blank, model_path, thickness_mm, model_curve, transmission, formula,
+                          density, exposure_s, n_points, q_unit, companions)
 
 
 def main() -> None:

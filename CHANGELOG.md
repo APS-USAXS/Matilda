@@ -7,6 +7,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added — reference blanks for the scattering simulator (2026-12-29)
+
+- Six reference blanks ship with Matilda, all 21 keV, 2026-12 setup, FX4
+  chain: USAXS, SAXS and WAXS, each with an air blank and with a
+  water-in-NMR-tube blank. The water blanks' notes explain that T and the
+  model are relative to the blank.
+- The GUI starts with the first reference blank loaded.
+- A pyIrena model-data template's placeholder curve (I = 1) is no longer
+  offered as a model; the models saved into the template are.
+
 ### Added — scattering simulator in the MCP server (2026-12-29)
 
 - Two read-only tools, in a new "plan" group:

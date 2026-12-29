@@ -58,8 +58,9 @@ def _window(app, session_file=None, threaded=False):
     return mw.SimulatorWindow(session_file=session_file, threaded=threaded)
 
 
-def test_blank_then_model_gives_prediction(app, files, tmp_path):
+def test_blank_then_model_gives_prediction(app, files, tmp_path, monkeypatch):
     digests = {k: _md5(p) for k, p in files.items()}
+    monkeypatch.setattr(mw, "list_reference_blanks", lambda: [])
     w = _window(app)
     assert w.prediction is None and "Choose a blank" in w.summary.toPlainText()
 
@@ -197,4 +198,15 @@ def test_no_reference_blanks_falls_back_to_file(app, tmp_path, monkeypatch):
     monkeypatch.setattr(mw, "list_reference_blanks", lambda: [])
     w = _window(app)
     assert not w.rb_reference.isEnabled() and w.rb_file.isChecked()
+    w.close()
+
+
+def test_starts_with_the_first_reference_blank(app):
+    from matilda.simulate import list_reference_blanks
+    if not list_reference_blanks():
+        pytest.skip("no reference blanks shipped")
+    w = _window(app)
+    assert w.rb_reference.isChecked() and w.blank is not None
+    assert w.blank.source == w.cb_reference.currentData()
+    assert "Load a model" in w.summary.toPlainText()
     w.close()

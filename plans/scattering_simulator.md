@@ -1,7 +1,7 @@
 # USAXS scattering simulator: predict a measurement from a model (port of Igor `IN3M_CalculateDataFromModel`)
 
-Status: **M1 (core), M2 (GUI `matilda-simulate`) and M3 (MCP) done 2026-12-29 on branch
-`feature/scattering-simulator`; results in §11–13.** Next: M4 (JIL's reference blanks), M5. Waiting on JIL: the first reference blanks, and a strongly
+Status: **M1–M4 done 2026-12-29 on branch `feature/scattering-simulator`; results in
+§11–14.** Next: M5. Waiting on JIL: the first reference blanks, and a strongly
 multiply-scattering USAXS dataset to validate P_s (§11).
 
 | Date | Change |
@@ -9,6 +9,7 @@ multiply-scattering USAXS dataset to validate P_s (§11).
 | 2026-12-29 | First draft. Igor tool read (`SAXS_IgorCode/User Procedures/Indra 2/IN3_CalcScattering.ipf` v1.2); Matilda USAXS and SAXS/WAXS calibration read; pyIrena surveyed for reusable modules. |
 | 2026-12-29 | JIL decisions D1–D9. Igor formula rejected as wrong (D1). As-measured plot is the default (D2). New reference blanks come from JIL, and arbitrary blank files are supported (D4). No built-in quick models: models come from pyIrena Modeling / Unified fit on absolute scale (D6), so inline-array models were dropped from the MCP as well. Name: "USAXS scattering simulator" (D7). |
 | 2026-12-29 | M2: GUI, launcher button, user guide with closure figure (§12). |
+| 2026-12-29 | M4: six reference blanks from JIL (21 keV, air and water in NMR tube; USAXS, SAXS, WAXS), §14. |
 | 2026-12-29 | M3: MCP tools `matilda_list_reference_blanks`, `matilda_simulate`, skill `experiment-planning` (§13). |
 | 2026-12-29 | D4 distribution decided (JIL): reference blanks ship as JSON inside the package, as Igor did, plus any blank file the user picks. M1 implemented and validated (§11). P_s validation is still open: TestSet has no strongly multiply-scattering sample. |
 
@@ -440,3 +441,30 @@ pyIrena: add both markers and a `Matilda/matilda/simulate` target (a sibling of
   - `PATH_OUTSIDE_ROOT` outside the root.
 - Not done (outside Matilda): AIDA's `aida mcp add-matilda` installs `matilda-usage` and
   `usaxs-rereduction` only. Adding `experiment-planning` is an AIDA change.
+
+
+## 14. M4 results (2026-12-29)
+
+- **The six reference blanks** in `matilda/simulate/reference_blanks/`:
+  - 21 keV, 2026-12 setup, FX4 chain.
+  - From the Gopesh (water in NMR tube, scan 0104, 2026-12-21) and Myers (air, scans
+    0422 / 0420, 2026-12-06) folders.
+  - Ids `{usaxs,saxs,waxs}_21keV_{air,water_NMR_tube}`, 31–44 kB each.
+  - Made with `scripts/make_reference_blank.py`. The source files were checked byte-identical
+    before and after. Each JSON stores only the source file's name.
+- **Container blanks.** The water-in-tube USAXS blank has about half the K of the air blank (the
+  tube and water absorb). With such a blank, T and the model are relative to it: T near 1 for a
+  dilute sample in water, model = scattering above water. "From composition" gives the
+  absolute T and is wrong there. This is said in the blanks' notes, the user guide and the
+  skill. A later option: let the composition T be divided by the blank's own transmission when
+  the blank's composition is known.
+- **First real model:** JIL's pyIrena Modeling file (`model_data.h5`, a model-data template
+  with the Modeling result saved in it). The template's placeholder SASdata (I = 1 cm⁻¹) was
+  offered as a curve; it is now skipped, recognised by pyIrena's root attribute
+  `pyirena_model_data`.
+  - Results with this model: USAXS signal from about 6.3e-4 to 0.03 Å⁻¹ (peak sample/blank
+    about 1.35). SAXS is barely above the blank. WAXS gets nothing (the model ends at
+    0.29 Å⁻¹).
+- **GUI** starts with the first reference blank loaded.
+- **Tests:** shipped blanks load, match their ids, and carry no local paths; the template
+  curve is skipped. Full suite 640 passed.

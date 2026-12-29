@@ -124,6 +124,8 @@ class SimulatorWindow(QMainWindow):
         self._build_ui()
         self._fill_reference_blanks()
         self._restore_session()
+        if self.blank is None and self._job is None and self.rb_reference.isChecked():
+            self._blank_source_changed()              # start with the selected reference blank
         self.recompute()
 
     # =========================================================================

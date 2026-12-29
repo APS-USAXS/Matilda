@@ -30,6 +30,11 @@ want to explore by hand.
    packing density, not the crystal's). Ask; do not guess a composition. A
    reduced measurement used as the model brings its own T, scaled to the
    new thickness, and the result's `notes` say so.
+   **Container or solvent blanks** (e.g. `*_water_NMR_tube`): T is relative
+   to the blank, close to 1 for a dilute sample in the blank's solvent, and
+   the model is the scattering above the solvent. Pass `transmission`, not
+   a formula, which would give the absolute T of the whole sample. Read the
+   blank's `notes`.
 
 ## Workflow
 

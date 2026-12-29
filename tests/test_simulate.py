@@ -501,3 +501,38 @@ def test_make_reference_blank_keeps_rocking_curve_and_decimates(testdata_dir, tm
     model = _porod_model()
     assert (simulate(ref, model, 1.0, transmission=0.9).reduction_qmin
             == simulate(full, model, 1.0, transmission=0.9).reduction_qmin)
+
+
+def test_packaged_reference_blanks():
+    """Every shipped reference blank loads, matches its id, and leaks no local path."""
+    rows = [r for r in list_reference_blanks()
+            if os.path.dirname(r["path"]) == str(ib.PACKAGED_REFERENCE_DIR)]
+    if not rows:
+        pytest.skip("no reference blanks shipped")
+    prefix = {"usaxs": ("Flyscan", "StepScan"), "saxs": ("SAXS",), "waxs": ("WAXS",)}
+    for row in rows:
+        assert "error" not in row, row
+        assert row["technique"] in prefix[row["id"].split("_", 1)[0]], row["id"]
+        assert row["date"] and row["notes"], row["id"]
+        text = open(row["path"], encoding="utf-8").read()
+        assert "/Users/" not in text and "/home/" not in text, row["id"]
+        blank = load_instrument_blank(row["id"])
+        assert blank.k_per_cm > 0 and blank.Q.size > 100
+        assert (blank.slit_length > 0) == blank.is_usaxs
+
+
+def test_pyirena_template_placeholder_is_not_offered(tmp_path):
+    """A pyIrena model-data template's SASdata (I = 1) is skipped; its saved model is kept."""
+    path = tmp_path / "model_data.h5"
+    Q = np.geomspace(1e-4, 1.0, 50)
+    with h5py.File(path, "w") as f:
+        f.attrs["pyirena_model_data"] = '{"q_min": 0.0001}'
+        g = f.create_group("entry/model_data/sasdata")
+        g.attrs["canSAS_class"] = "SASdata"
+        g["Q"] = Q
+        g["I"] = np.ones_like(Q)
+        m = f.create_group("entry/modeling_results")
+        m["model_q"] = Q
+        m["model_I"] = Q ** -3
+    ids = [c.curve_id for c in list_model_curves(str(path))]
+    assert ids == ["entry/modeling_results/model_I"]

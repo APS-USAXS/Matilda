@@ -100,6 +100,13 @@ transmission are filled in for you.
   crystal density. T = exp(−μ·d) is computed at the blank's energy. The
   summary then also gives μ and the optimum thickness 1/μ, where the scattered
   signal (∝ d·e^(−μd)) is largest.
+- **Blank in a container or solvent** (for example water in an NMR tube): the
+  reduction measures your sample *relative to the blank*. Then T means the
+  sample's transmission divided by the blank's, which is close to 1 for a
+  dilute sample in the blank's solvent. The model is the scattering above the
+  solvent. Enter T directly; "from composition" gives the absolute T of the
+  whole sample and is wrong here. The notes of the water reference blanks say
+  this.
 - **Exposure** (optional): the sample's exposure (SAXS/WAXS) or scan time
   (USAXS). Only the predicted uncertainties change.
 
@@ -208,7 +215,9 @@ composition. See [mcp.md](mcp.md).
 ## Reference blanks (staff)
 
 Reference blanks are small JSON files in `matilda/simulate/reference_blanks/`,
-shipped with Matilda. Replace them whenever instrument performance changes:
+shipped with Matilda. Shipped now, all from the 2026-12 setup at 21 keV:
+USAXS, SAXS and WAXS each with an **air** blank (`*_21keV_air`) and a
+**water-in-NMR-tube** blank (`*_21keV_water_NMR_tube`). Replace them whenever instrument performance changes:
 
 ```bash
 python scripts/make_reference_blank.py /path/to/HeaterBlank_0060.h5 \

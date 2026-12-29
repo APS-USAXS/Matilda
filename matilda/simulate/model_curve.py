@@ -44,6 +44,11 @@ PYIRENA_MODEL_GROUPS: tuple[tuple[str, str, str, str], ...] = (
     ("entry/carbon_fit_results", "Q", "I_model", "pyIrena Carbon fit model"),
 )
 
+#: Root attribute of a pyIrena model-data template (pyIrena io/model_data.py
+#: MODEL_DATA_ATTR). Its SASdata intensity is a placeholder (1 cm⁻¹), not a
+#: measurement or model, so only the model groups saved into it are offered.
+PYIRENA_TEMPLATE_ATTR = "pyirena_model_data"
+
 #: Curve id of the single curve in an ASCII file.
 ASCII_CURVE_ID = "ascii"
 
@@ -188,7 +193,8 @@ def _read_all(path: str, q_unit: str) -> list[ModelCurve]:
         raise FileNotFoundError(path)
     if is_hdf5(path):
         with h5py.File(path, "r") as f:
-            return _nxcansas_curves(f, path) + _pyirena_curves(f, path)
+            template = PYIRENA_TEMPLATE_ATTR in f.attrs
+            return ([] if template else _nxcansas_curves(f, path)) + _pyirena_curves(f, path)
     return [_ascii_curve(path, q_unit)]
 
 

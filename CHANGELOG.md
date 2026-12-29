@@ -7,6 +7,21 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added — scattering simulator in the MCP server (2026-12-29)
+
+- Two read-only tools, in a new "plan" group:
+  - `matilda_list_reference_blanks()`.
+  - `matilda_simulate(blank, model_path, thickness_mm, ...)` predicts what
+    USAXS / SAXS / WAXS will record from a model on absolute scale: T, μ and
+    optimum thickness, multiple scattering, reduction Qmin and range of
+    signal, ratio per Q decade, decimated curves.
+  - The blank is a reference id or a blank file. A reduced model file
+    supplies its T scaled to the new thickness when none is given.
+  - New error codes `MODEL_UNUSABLE` and `TRANSMISSION_NEEDED`.
+- The server instructions gain a PLANNING section; new skill
+  `matilda/skills/experiment-planning.md` (draft). Both forbid inventing a
+  model or a composition.
+
 ### Added — USAXS scattering simulator GUI, `matilda-simulate` (2026-12-29)
 
 - New tool, also a button in the `matilda-gui` panel. Choose a reference

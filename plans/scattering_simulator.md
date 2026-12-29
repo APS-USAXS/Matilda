@@ -1,7 +1,7 @@
 # USAXS scattering simulator: predict a measurement from a model (port of Igor `IN3M_CalculateDataFromModel`)
 
-Status: **M1 (core) and M2 (GUI `matilda-simulate`) done 2026-12-29 on branch
-`feature/scattering-simulator`; results in §11–12.** Next: M3 (MCP). Waiting on JIL: the first reference blanks, and a strongly
+Status: **M1 (core), M2 (GUI `matilda-simulate`) and M3 (MCP) done 2026-12-29 on branch
+`feature/scattering-simulator`; results in §11–13.** Next: M4 (JIL's reference blanks), M5. Waiting on JIL: the first reference blanks, and a strongly
 multiply-scattering USAXS dataset to validate P_s (§11).
 
 | Date | Change |
@@ -9,6 +9,7 @@ multiply-scattering USAXS dataset to validate P_s (§11).
 | 2026-12-29 | First draft. Igor tool read (`SAXS_IgorCode/User Procedures/Indra 2/IN3_CalcScattering.ipf` v1.2); Matilda USAXS and SAXS/WAXS calibration read; pyIrena surveyed for reusable modules. |
 | 2026-12-29 | JIL decisions D1–D9. Igor formula rejected as wrong (D1). As-measured plot is the default (D2). New reference blanks come from JIL, and arbitrary blank files are supported (D4). No built-in quick models: models come from pyIrena Modeling / Unified fit on absolute scale (D6), so inline-array models were dropped from the MCP as well. Name: "USAXS scattering simulator" (D7). |
 | 2026-12-29 | M2: GUI, launcher button, user guide with closure figure (§12). |
+| 2026-12-29 | M3: MCP tools `matilda_list_reference_blanks`, `matilda_simulate`, skill `experiment-planning` (§13). |
 | 2026-12-29 | D4 distribution decided (JIL): reference blanks ship as JSON inside the package, as Igor did, plus any blank file the user picks. M1 implemented and validated (§11). P_s validation is still open: TestSet has no strongly multiply-scattering sample. |
 
 **Goal.** A user (or an agent) has a model of their sample's scattering in absolute units (cm⁻¹),
@@ -405,3 +406,37 @@ pyIrena: add both markers and a `Matilda/matilda/simulate` target (a sibling of
   PU_25C gives T = 0.9464; the reduction measured 0.9461.
 - Not done (M5 as planned): dose, pyIrena template export, combined USAXS + SAXS + WAXS
   view. The version bump to 0.5.0 is waiting on the release decision.
+
+
+## 13. M3 results (2026-12-29)
+
+- `matilda/mcp/tools.py`: `list_reference_blanks()` and `simulate(...)`, in the new
+  `TOOL_GROUPS["plan"]`. `server.py` registers `matilda_list_reference_blanks` and
+  `matilda_simulate` and adds a PLANNING paragraph to `INSTRUCTIONS`.
+- Departures from §8:
+  - `matilda_list_model_curves` is not a separate tool. `matilda_simulate` returns
+    `available_curves`, and a bad `model_curve` gives `MODEL_UNUSABLE` with the choices in
+    the suggestion.
+  - A Matilda-reduced model file supplies T when neither `transmission` nor `formula` is
+    given, scaled to the requested thickness by Beer-Lambert (T^(d/d₀)), labelled
+    `transmission_source: "model file"`. This answers "what if it were thicker?" directly.
+- New error codes: `MODEL_UNUSABLE` and `TRANSMISSION_NEEDED` (its suggestion: ask the user,
+  never guess a composition). The blank goes through `PathPolicy` unless it is a reference id.
+- Skill `matilda/skills/experiment-planning.md` (draft, for JIL's review); a pointer in
+  `matilda-usage.md`. The drift guard checks it names only existing tools, and a test checks
+  the "never invent a model" rule is in it.
+- Tests: 8 new in `tests/test_mcp.py`:
+  - reference listing;
+  - blank file + reduced model with T from the model file;
+  - reference blank + formula;
+  - error codes;
+  - data-root confinement;
+  - a call through FastMCP;
+  - the skill rule.
+- **Verified over stdio** with the mcp 1.30 client against `python -m matilda.mcp.server`, with
+  `MATILDA_DATA_ROOT` set:
+  - 11 tools listed and the instructions sent;
+  - USAXS and SAXS predictions on TestSet copies, about 7 kB each at 30 points;
+  - `PATH_OUTSIDE_ROOT` outside the root.
+- Not done (outside Matilda): AIDA's `aida mcp add-matilda` installs `matilda-usage` and
+  `usaxs-rereduction` only. Adding `experiment-planning` is an AIDA change.

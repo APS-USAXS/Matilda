@@ -178,6 +178,16 @@ This holds for both Si 220 and Si 440. Details:
 
 ---
 
+## For AI agents (MCP)
+
+The same predictions are available to agents through Matilda's MCP server:
+`matilda_list_reference_blanks()` and `matilda_simulate(blank, model_path,
+thickness_mm, ...)`. Both are read-only. The `experiment-planning` skill
+tells the agent how to use them, and never to invent a model or a
+composition. See [mcp.md](mcp.md).
+
+---
+
 ## Limits
 
 - **Multiple scattering is a lower bound, not yet validated on data.** It

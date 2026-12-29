@@ -536,3 +536,113 @@ def test_pyirena_template_placeholder_is_not_offered(tmp_path):
         m["model_I"] = Q ** -3
     ids = [c.curve_id for c in list_model_curves(str(path))]
     assert ids == ["entry/modeling_results/model_I"]
+
+
+# ---------------------------------------------------------------------------
+# M5: pyIrena template, planned dose, combined view
+# ---------------------------------------------------------------------------
+
+PYIRENA_MODEL_DATA = os.path.join(os.path.dirname(REPO), "pyirena", "pyirena", "core",
+                                  "model_data.py")
+
+
+def test_vendored_model_data_is_pyirena_copy():
+    if not os.path.isfile(PYIRENA_MODEL_DATA):
+        pytest.skip("no pyIrena checkout next to this repository")
+    ours = os.path.join(REPO, "matilda", "simulate", "model_data.py")
+    assert open(ours, "rb").read() == open(PYIRENA_MODEL_DATA, "rb").read()
+
+
+def _toy_usaxs_blank():
+    Q = np.concatenate([-np.geomspace(1e-4, 1e-6, 30), np.geomspace(1e-6, 0.3, 400)])
+    return InstrumentBlank(technique="Flyscan", energy_keV=21.0, wavelength=0.5904, Q=Q,
+                           intensity=1e-3 / (1 + (Q / 5e-5) ** 4) + 1e-12, error=1e-6 + 0 * Q,
+                           k_per_cm=1e-10, slit_length=0.028, peak_max=1e-3,
+                           fwhm_deg=0.00046, exposure_s=90.0, source="toy_usaxs")
+
+
+def test_template_spec_covers_blanks_and_writes_pyirena_layout(tmp_path):
+    from matilda.simulate import template_spec, write_pyirena_template
+    usaxs, saxs = _toy_usaxs_blank(), _toy_blank()
+    spec = template_spec([usaxs, saxs])
+    q_fwhm = 4 * np.pi * np.sin(np.radians(usaxs.fwhm_deg) / 2) / usaxs.wavelength
+    assert spec.slit_length == 0 and spec.spacing == "log"
+    assert spec.q_min <= 0.5 * q_fwhm and spec.q_min >= 0.4 * q_fwhm      # not into the peak
+    assert spec.q_max >= max(np.hypot(0.3, 0.028), saxs.Q.max())
+    path = write_pyirena_template(tmp_path / "plan.h5", spec)
+    with h5py.File(path, "r") as f:
+        assert json.loads(f.attrs["pyirena_model_data"]) == spec.to_dict()
+        data = f["entry/plan/sasdata"]
+        np.testing.assert_array_equal(data["I"][()], 1.0)
+        np.testing.assert_allclose(data["Q"][()], spec.q_grid())
+        assert data.attrs["canSAS_class"] == "SASdata" and data["I"].attrs["units"] == "1/cm"
+    with pytest.raises(ValueError, match="no I\\(Q\\) curve"):          # placeholder never a model
+        load_model_curve(str(path))
+    write_pyirena_template(path, spec, overwrite=True)                  # a template: may overwrite
+    other = tmp_path / "data.h5"
+    with h5py.File(other, "w") as f:
+        f["x"] = 1
+    with pytest.raises(FileExistsError, match="not a pyIrena model-data file"):
+        write_pyirena_template(other, spec, overwrite=True)
+
+
+def test_planned_dose_scales_with_exposure_and_ignores_blank_composition():
+    pytest.importorskip("xraydb")
+    blank = _toy_blank()
+    blank.dose_inputs = {"technique": "SAXS", "chain": "FX4", "energy_keV": 21.0,
+                         "beam_width_mm": 0.2, "beam_height_mm": 0.8,
+                         "i0_charge_pA_s": 5e4, "scan_time_s": 2.0, "exposure_time_s": None,
+                         "formula": "ZrO2", "density": 5.6, "notes": []}
+    model = _porod_model()
+    base = simulate(blank, model, 1.0, transmission=0.9)
+    longer = simulate(blank, model, 1.0, transmission=0.9, exposure_s=20.0)
+    assert base.dose["dose_composition"] == "H2O" and base.dose["dose_composition_assumed"]
+    assert longer.dose["dose_Gy"] == pytest.approx(10 * base.dose["dose_Gy"], rel=1e-9)
+    assert longer.dose["dose_exposure_s"] == pytest.approx(20.0)
+    silica = simulate(blank, model, 1.0, formula="SiO2", density=2.2)
+    assert silica.dose["dose_composition"] == "SiO2"
+    assert "kGy" in silica.summary()["dose"]["text"] or "Gy" in silica.summary()["dose"]["text"]
+    assert simulate(_porod_blank_without_dose(), model, 1.0, transmission=0.9).dose is None
+
+
+def _porod_blank_without_dose():
+    b = _toy_blank()
+    b.dose_inputs = None
+    return b
+
+
+def test_formula_without_density_is_only_a_warning_when_T_is_given():
+    pred = simulate(_toy_blank(), _porod_model(), 1.0, transmission=0.9, formula="SiO2")
+    assert pred.transmission == 0.9 and pred.mu_per_cm is None
+    assert any("Composition not used" in w for w in pred.warnings)
+    with pytest.raises(ValueError, match="Density"):
+        simulate(_toy_blank(), _porod_model(), 1.0, formula="SiO2")
+
+
+def test_companion_files_in_the_beamline_layout(tmp_path):
+    from matilda.simulate import companion_blanks
+    for folder in ("Exp_usaxs", "Exp_saxs"):
+        (tmp_path / folder).mkdir()
+    (tmp_path / "Exp_saxs" / "WaterBlank_0104.hdf").write_bytes(b"")
+    usaxs = InstrumentBlank(technique="Flyscan", source_kind="file",
+                            source=str(tmp_path / "Exp_usaxs" / "WaterBlank_0104.h5"))
+    assert companion_blanks(usaxs) == {"saxs": str(tmp_path / "Exp_saxs" / "WaterBlank_0104.hdf")}
+    elsewhere = InstrumentBlank(technique="SAXS", source_kind="file",
+                                source=str(tmp_path / "random" / "WaterBlank_0104.hdf"))
+    assert companion_blanks(elsewhere) == {}
+
+
+def test_combined_predictions_on_reference_blanks():
+    from matilda.simulate import combined_predictions
+    refs = {r["id"] for r in list_reference_blanks()}
+    if not {"usaxs_21keV_air", "saxs_21keV_air", "waxs_21keV_air"} <= refs:
+        pytest.skip("21 keV air reference blanks not shipped")
+    model = _porod_model(Q=np.geomspace(2e-5, 6.0, 800))
+    results = combined_predictions(load_instrument_blank("saxs_21keV_air"), model, 1.0,
+                                   transmission=0.9, exposure_s=99.0)
+    assert [r.instrument for r in results] == ["usaxs", "saxs", "waxs"]
+    assert all(r.prediction is not None for r in results)
+    saxs = results[1].prediction
+    assert saxs.dose["dose_exposure_s"] == pytest.approx(99.0)        # exposure: selected only
+    assert results[0].prediction.dose["dose_exposure_s"] != pytest.approx(99.0)
+    json.dumps([r.summary() for r in results])

@@ -130,6 +130,7 @@ class Prediction:
     thickness_for_ms_limit_mm: float | None
     low_q_slope: float | None
     ratio_by_decade: list[dict[str, Any]]
+    dose: dict[str, Any] | None = None
     warnings: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
 
@@ -168,6 +169,7 @@ class Prediction:
                                   if self.pinhole_Q is not None else None),
             },
             "ratio_by_decade": self.ratio_by_decade,
+            "dose": _dose_summary(self.dose),
             "curves": {
                 "as_measured": {"Q": _rl(self.Q[idx]), "blank": _rl(self.blank[idx]),
                                 "sample": _rl(self.sample[idx]),
@@ -414,7 +416,8 @@ def predict(prepared: PreparedModel, thickness_mm: float, *,
         pinhole_Q=prepared.pinhole_Q, pinhole_I=prepared.pinhole_I,
         reduction_qmin=reduction_qmin, signal_start_q=signal_start, signal_end_q=signal_end,
         sigma_s_per_cm=sigma_s, scattering_probability=p_s, thickness_for_ms_limit_mm=d_limit,
-        low_q_slope=low_q_slope, ratio_by_decade=by_decade, warnings=warnings, notes=notes)
+        low_q_slope=low_q_slope, ratio_by_decade=by_decade, warnings=warnings, notes=notes,
+        dose=planned_dose(blank, T, thickness_mm, formula, density, exposure_s))
 
 
 def simulate(blank: InstrumentBlank, model: ModelCurve, thickness_mm: float, *,
@@ -436,6 +439,50 @@ def scattering_cross_section(Q: np.ndarray, I: np.ndarray, wavelength: float) ->
     return float(wavelength ** 2 / (2 * np.pi) * trapezoid(I * Q, Q))
 
 
+def planned_dose(blank: InstrumentBlank, transmission: float, thickness_mm: float,
+                 formula: str | None, density: float | None,
+                 exposure_s: float | None) -> dict[str, Any] | None:
+    """Radiation dose of the planned measurement: ``dose_*`` keys as the reduction records.
+
+    The same calculation as ``matilda.dose`` does for a reduced measurement
+    (docs/radiation-dose.md): flux from the blank's I0 ion-chamber charge, beam
+    size and exposure from the blank's scan, composition and density from the
+    user (water when none, and marked as assumed). The blank's own composition
+    is never used. A planned exposure scales the I0 charge and the time (same
+    beam). With T > 0.98, e.g. relative to a container blank, the dose module
+    uses the T that formula + density give. Never raises: None when the blank
+    has no dose inputs, ``{"dose_reason": ...}`` when the calculation fails.
+    """
+    if not blank.dose_inputs:
+        return None
+    try:
+        from ..dose.sample_dose import RawDoseInputs, compute_dose
+
+        names = set(RawDoseInputs.__dataclass_fields__)
+        raw = RawDoseInputs(**{k: v for k, v in blank.dose_inputs.items() if k in names})
+        raw.formula, raw.density, raw.notes = "", None, list(raw.notes or [])
+        base_time = raw.exposure_time_s or raw.scan_time_s
+        if exposure_s and base_time and raw.i0_charge_pA_s is not None and raw.scan_time_s:
+            scale = float(exposure_s) / float(base_time)
+            raw.i0_charge_pA_s *= scale
+            raw.scan_time_s *= scale
+            if raw.exposure_time_s:
+                raw.exposure_time_s *= scale
+        return compute_dose(raw, transmission, thickness_mm, formula=formula, density=density)
+    except Exception as exc:  # noqa: BLE001 - the dose is an extra, never a failure
+        logger.info("planned dose not computed: %s", exc)
+        return {"dose_reason": f"dose calculation failed: {type(exc).__name__}: {exc}"}
+
+
+def _dose_summary(dose: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not dose:
+        return None
+    from ..dose.sample_dose import dose_summary, dose_summary_text
+    out = dose_summary(dose) or {}
+    out["text"] = dose_summary_text(dose)
+    return out
+
+
 def low_q_power_law_slope(Q: np.ndarray, I: np.ndarray) -> float | None:
     """Log-log slope of the model over its first factor of 2 in Q (None if < 3 points).
 
@@ -452,9 +499,18 @@ def _transmission(blank, thickness_mm, transmission, formula, density, warnings,
     """(T, source, μ or None, 1/μ in mm or None)."""
     mu = d_opt = None
     T_formula = None
+    att = None
     if formula:
         from .materials import attenuation
-        att = attenuation(formula, density, blank.energy_keV)
+        try:
+            att = attenuation(formula, density, blank.energy_keV)
+        except ValueError as exc:
+            if transmission is None:
+                raise
+            # T was given: the composition is only for μ and the optimum thickness.
+            warnings.append(f"Composition not used for μ: {exc}")
+            att = None
+    if att is not None:
         mu, d_opt = att.mu_per_cm, att.optimum_thickness_mm
         T_formula = att.transmission(thickness_mm)
         notes.extend(att.notes)
@@ -466,7 +522,9 @@ def _transmission(blank, thickness_mm, transmission, formula, density, warnings,
             raise ValueError(f"Transmission must be in (0, 1] (got {transmission}).")
         if T_formula is not None and abs(T_formula - T) > 0.02:
             warnings.append(f"The entered transmission {T:.3f} differs from the one the "
-                            f"composition gives, {T_formula:.3f}; the entered one is used.")
+                            f"composition gives, {T_formula:.3f}; the entered one is used. "
+                            "That is right when T is relative to a container or solvent "
+                            "blank; otherwise check the composition and density.")
         return T, "entered", mu, d_opt
     if T_formula is None:
         raise ValueError("Give the sample transmission, or its formula and density.")

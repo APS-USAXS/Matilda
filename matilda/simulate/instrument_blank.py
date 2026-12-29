@@ -351,6 +351,56 @@ def list_reference_blanks() -> list[dict[str, Any]]:
 
 
 # ---------------------------------------------------------------------------
+# Companions: the same blank on the other instruments
+# ---------------------------------------------------------------------------
+
+#: Reference-id prefixes and the folder suffixes of the beamline layout, per instrument.
+_INSTRUMENTS = (("usaxs", "_usaxs", ".h5"), ("saxs", "_saxs", ".hdf"), ("waxs", "_waxs", ".hdf"))
+
+
+def instrument_of(technique: str) -> str:
+    """``usaxs``, ``saxs`` or ``waxs`` for a technique name."""
+    return "usaxs" if technique in USAXS_TECHNIQUES else technique.lower()
+
+
+def companion_blanks(blank: InstrumentBlank) -> dict[str, str]:
+    """Sources of the same blank on the other instruments, ``{instrument: source}``.
+
+    * A reference blank ``<instrument>_<rest>`` (e.g. ``usaxs_21keV_air``):
+      the reference blanks ``saxs_<rest>`` / ``waxs_<rest>`` that exist.
+    * A blank file in the beamline layout ``<base>_usaxs/Name_0104.h5``: the
+      same file name in ``<base>_saxs/`` and ``<base>_waxs/`` (``.hdf``),
+      when it exists. Another scan number is not guessed.
+
+    The blank itself is not included.
+    """
+    own = instrument_of(blank.technique)
+    out: dict[str, str] = {}
+    if blank.source_kind == "reference":
+        prefix, _, rest = blank.source.partition("_")
+        refs = _reference_files()
+        if rest and prefix == own:
+            for name, _suffix, _ext in _INSTRUMENTS:
+                if name != own and f"{name}_{rest}" in refs:
+                    out[name] = f"{name}_{rest}"
+        return out
+    folder, filename = os.path.split(blank.source)
+    parent, folder_name = os.path.split(folder)
+    stem = os.path.splitext(filename)[0]
+    own_suffix = next((s for n, s, _e in _INSTRUMENTS if n == own), None)
+    if not own_suffix or not folder_name.lower().endswith(own_suffix):
+        return out
+    base = folder_name[: -len(own_suffix)]
+    for name, suffix, ext in _INSTRUMENTS:
+        if name == own:
+            continue
+        candidate = os.path.join(parent, base + suffix, stem + ext)
+        if os.path.isfile(candidate):
+            out[name] = candidate
+    return out
+
+
+# ---------------------------------------------------------------------------
 # helpers
 # ---------------------------------------------------------------------------
 

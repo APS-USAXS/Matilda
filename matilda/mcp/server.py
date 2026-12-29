@@ -68,7 +68,9 @@ INSTRUCTIONS = (
     "range of signal above 2 sigma), ratio_by_decade (near 1 = indistinguishable from the "
     "blank), the transmission and optimum thickness, and multiple_scattering: above 10 % "
     "suggest the thinner thickness it gives; when dominated_by_low_q is true the probability "
-    "is a lower bound and may be much larger. Quote the warnings.\n\n"
+    "is a lower bound and may be much larger. Quote the warnings. 'dose' is the radiation dose "
+    "of the planned measurement (water assumed without a formula). companions=true adds the "
+    "same sample on the other instruments, to say which technique covers which Q range.\n\n"
     "Elsewhere: arbitrary PV reads -> epics-mcp; reading reduced I(Q) arrays, plotting "
     "(pyirena_plot_iq with the original and the copy), merging USAXS with SAXS and fitting -> "
     "pyirena-mcp; publication figures -> bernardyn-mcp."
@@ -250,7 +252,7 @@ def matilda_simulate(blank: str, model_path: str, thickness_mm: float,
                      model_curve: str | None = None, transmission: float | None = None,
                      formula: str | None = None, density: float | None = None,
                      exposure_s: float | None = None, n_points: int = 150,
-                     q_unit: str = "1/angstrom") -> dict[str, Any]:
+                     q_unit: str = "1/angstrom", companions: bool = False) -> dict[str, Any]:
     """Plan: predict what the instrument will record for a sample. Read-only.
 
     blank: reference id (matilda_list_reference_blanks) or a raw blank scan file; sets the
@@ -259,14 +261,17 @@ def matilda_simulate(blank: str, model_path: str, thickness_mm: float,
     one of available_curves (default: a pinhole model). thickness_mm. transmission (0-1), or
     formula (e.g. 'SiO2', 'kapton') + density in the beam (g/cm3); a reduced model file
     supplies T otherwise (scaled to thickness_mm; transmission_source 'model file').
-    exposure_s changes only the uncertainties. Returns sample (T, mu,
+    exposure_s changes the uncertainties and the dose. companions: also predict on the same
+    blank on the other instruments (USAXS/SAXS/WAXS; q_range, ratio_by_decade, dose each).
+    Returns sample (T, mu,
     optimum thickness), multiple_scattering (probability, exceeds_limit,
     thickness_for_limit_mm, dominated_by_low_q), q_range (reduction_qmin, signal_start_q,
-    signal_end_q), ratio_by_decade, curves (as_measured: blank and sample; reduced: I, sigma;
-    at most n_points each), warnings and notes.
+    signal_end_q), ratio_by_decade, dose (of this measurement; water assumed without a
+    formula), curves (as_measured: blank and sample; reduced: I, sigma; at most n_points
+    each), warnings and notes.
     """
     return tools.simulate(blank, model_path, thickness_mm, model_curve, transmission, formula,
-                          density, exposure_s, n_points, q_unit)
+                          density, exposure_s, n_points, q_unit, companions)
 
 
 def main() -> None:

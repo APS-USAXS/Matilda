@@ -14,14 +14,16 @@ decisions: ``plans/scattering_simulator.md``.
     pred = simulate(blank, model, thickness_mm=1.0, formula="SiO2", density=0.2)
     pred.summary()
 
-``smearing.py`` is a byte-identical copy of pyIrena's ``core/smearing.py``:
-never edit it here (``tests/test_simulate.py`` checks it against a pyIrena
-checkout when one is next to this repository).
+``smearing.py`` and ``model_data.py`` are byte-identical copies of pyIrena's
+``core/smearing.py`` and ``core/model_data.py``: never edit them here
+(``tests/test_simulate.py`` checks them against a pyIrena checkout when one
+is next to this repository).
 
 Headless: numpy, scipy, h5py (xraydb lazily); no Qt, no matplotlib. Read-only:
 no blank or model file is ever written.
 """
 
+from .combined import InstrumentResult, combined_predictions
 from .forward import (
     MULTIPLE_SCATTERING_LIMIT,
     Prediction,
@@ -34,16 +36,20 @@ from .forward import (
 from .instrument_blank import (
     InstrumentBlank,
     blank_from_scan_file,
+    companion_blanks,
     list_reference_blanks,
     load_instrument_blank,
     reference_blank_dirs,
 )
 from .materials import Attenuation, attenuation
 from .model_curve import CurveChoice, ModelCurve, list_model_curves, load_model_curve
+from .template import template_spec, write_pyirena_template
 
 __all__ = [
-    "MULTIPLE_SCATTERING_LIMIT", "Attenuation", "CurveChoice", "InstrumentBlank", "ModelCurve",
-    "Prediction", "PreparedModel", "attenuation", "blank_from_scan_file", "list_model_curves",
+    "MULTIPLE_SCATTERING_LIMIT", "Attenuation", "CurveChoice", "InstrumentBlank",
+    "InstrumentResult", "ModelCurve", "Prediction", "PreparedModel", "attenuation",
+    "blank_from_scan_file", "combined_predictions", "companion_blanks", "list_model_curves",
     "list_reference_blanks", "load_instrument_blank", "load_model_curve", "predict", "prepare",
-    "reference_blank_dirs", "scattering_cross_section", "simulate",
+    "reference_blank_dirs", "scattering_cross_section", "simulate", "template_spec",
+    "write_pyirena_template",
 ]

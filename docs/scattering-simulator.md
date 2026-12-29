@@ -99,7 +99,9 @@ transmission are filled in for you.
   **density in the beam**. For a powder that is the packing density, not the
   crystal density. T = exp(−μ·d) is computed at the blank's energy. The
   summary then also gives μ and the optimum thickness 1/μ, where the scattered
-  signal (∝ d·e^(−μd)) is largest.
+  signal (∝ d·e^(−μd)) is largest. The formula and density are used in
+  both modes: with an entered T they still give μ, the optimum thickness and
+  the dose.
 - **Blank in a container or solvent** (for example water in an NMR tube): the
   reduction measures your sample *relative to the blank*. Then T means the
   sample's transmission divided by the blank's, which is close to 1 for a
@@ -108,7 +110,7 @@ transmission are filled in for you.
   whole sample and is wrong here. The notes of the water reference blanks say
   this.
 - **Exposure** (optional): the sample's exposure (SAXS/WAXS) or scan time
-  (USAXS). Only the predicted uncertainties change.
+  (USAXS). It changes the predicted uncertainties and the dose.
 
 ### 4. View
 
@@ -121,10 +123,32 @@ transmission are filled in for you.
 - **Reduced**: the I(Q) the reduction will produce, ± the predicted σ.
   For USAXS it is slit smeared (SMR) and starts at the predicted reduction Qmin.
   The Q range where the signal exceeds 2σ is shaded.
+- **Combined USAXS + SAXS + WAXS (Q coverage)**: the same sample on the
+  blank's *companions*, the same blank on the other instruments. For a
+  reference blank those are the reference blanks with the same name
+  (`usaxs_21keV_air` → `saxs_21keV_air`, `waxs_21keV_air`). For a blank file
+  they are the same file name in the sibling `_usaxs` / `_saxs` / `_waxs`
+  folders; another scan number is not guessed.
+  - The plot draws the model, thick in each instrument's colour where that
+    instrument will see the sample, on a tint of its Q range.
+  - The summary lists each instrument's range and dose.
+  - It shows at a glance whether USAXS and SAXS overlap enough to merge.
+  - Exposure applies only to the selected instrument; the others use their
+    own blank's.
 - **Error bars**: show the predicted uncertainties.
 
+![Combined view: where USAXS (red) and SAXS (green) see the sample; WAXS sees nothing](figures/simulator-combined.png)
+
 **Export CSV…** writes both views with a header (blank, model, thickness,
-T). **Save image…** saves the plot. Right-clicking the plot also offers a
+T). **Save image…** saves the plot.
+
+**pyIrena template…** writes a pyIrena *model-data* file: a Q grid with a
+placeholder I = 1, pyIrena's own "model input" format. Its Q range covers
+the blank (in the combined view, all instruments). For USAXS it starts at
+half the rocking-curve width, low enough for the multiple-scattering
+estimate, and it ends far enough above Qmax for the slit smearing. Open it in
+pyIrena Modeling, calculate your model, save, and load the same file here as
+the model. The placeholder curve is never offered as a model. Right-clicking the plot also offers a
 JPEG export.
 
 ---
@@ -135,6 +159,7 @@ JPEG export.
 |---|---|
 | **Sample** | Thickness and transmission used; from composition also μ and the optimum thickness 1/μ. |
 | **Multiple scattering** | Probability that a photon scatters once in the sample, P = 1 − exp(−Σ·d), with Σ = (λ²/2π)·∫ I(q)·q dq. It is red above 10 %, and the thickness for 10 % is given. Above 10 % the USAXS data need the multiple-scattering (MSAXS) correction and become unreliable; use a thinner sample. See the limits below. |
+| **Dose** | Radiation dose of this measurement, by the method the reduction uses ([radiation-dose.md](radiation-dose.md)). The flux comes from the blank's I0 ion chamber, the beam size and exposure from its scan. The composition is yours: water when empty, marked "water assumed". Older blanks without the ion-chamber current give the dose per 10¹² ph/mm² instead. With T near 1 (e.g. relative to a water blank) and formula + density, the dose uses the T that the composition gives. |
 | **Q range** | USAXS: the Qmin the reduction will find, by the same rule the reduction uses. Then the Q range where the predicted signal exceeds 2σ of the subtraction. |
 | **Sample / blank** | Median ratio (sample / T) / blank per Q decade. Values near 1 mean the sample cannot be told from the blank there. |
 | **Warnings** | The model doesn't cover the blank's Q range; the model is extrapolated; the entered T disagrees with the composition; and so on. |

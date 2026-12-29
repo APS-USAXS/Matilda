@@ -343,3 +343,18 @@ def test_planning_skill_ships_and_forbids_invented_models():
     text = (REPO / "matilda" / "skills" / "experiment-planning.md").read_text(encoding="utf-8")
     assert "matilda_simulate" in text and "matilda_list_reference_blanks" in text
     assert "never invent a model" in " ".join(text.replace("**", "").lower().split())
+
+
+def test_simulate_with_companions(toy_reference, tmp_path):
+    from matilda.simulate import list_reference_blanks
+    if "saxs_21keV_air" not in {r["id"] for r in list_reference_blanks()}:
+        pytest.skip("reference blanks not shipped")
+    model = tmp_path / "model.dat"
+    model.write_text("\n".join(f"{q:.6g} {3e-8 * q ** -4 + 0.05:.6g}"
+                               for q in [2e-5 * 1.03 ** i for i in range(420)]))
+    out = tools.simulate("saxs_21keV_air", str(model), thickness_mm=1.0, transmission=0.9,
+                         companions=True, n_points=20)
+    json.dumps(out)
+    assert {c["instrument"] for c in out["companions"]} == {"usaxs", "waxs"}
+    assert all("q_range" in c for c in out["companions"])
+    assert out["dose"] and "text" in out["dose"]

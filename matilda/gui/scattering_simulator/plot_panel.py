@@ -26,7 +26,10 @@ from matilda.simulate import InstrumentBlank, Prediction
 from .._qt import QVBoxLayout, QWidget
 from ..data_reduction.sas_plot import draw_error_bars, make_sas_plot, set_robust_y_range
 
-AS_MEASURED, REDUCED = "as_measured", "reduced"
+AS_MEASURED, REDUCED, COMBINED = "as_measured", "reduced", "combined"
+
+#: Colour of each instrument in the combined (coverage) view.
+INSTRUMENT_COLORS = {"usaxs": (200, 30, 30), "saxs": (39, 174, 96), "waxs": (142, 68, 173)}
 
 BLANK_PEN = pg.mkPen((30, 30, 30), width=1.5)
 SAMPLE_PEN = pg.mkPen((200, 30, 30), width=2)
@@ -70,6 +73,9 @@ class SimulatorPlot(QWidget):
     def clear(self) -> None:
         self.plot.clear()
         self._legend.clear()
+        # Limits set for the previous view would clamp the next view's range.
+        inf = float("inf")
+        self.plot.getViewBox().setLimits(xMin=-inf, xMax=inf, yMin=-inf, yMax=inf)
         for item in self._right_items:
             self._right_vb.removeItem(item)
         self._right_items.clear()
@@ -94,6 +100,49 @@ class SimulatorPlot(QWidget):
             self._reduced(pred, show_errors, show_model)
         else:
             self._as_measured(pred, show_errors, show_model)
+
+    def show_combined(self, results, model_Q=None, model_I=None) -> None:
+        """Coverage: the pinhole model, thick in each instrument's colour where it sees it.
+
+        Args:
+            results: ``matilda.simulate.InstrumentResult`` list.
+            model_Q, model_I: The pinhole model [1/Å, cm⁻¹].
+        """
+        self.clear()
+        self.plot.setLabel("left", "Model intensity  (cm⁻¹), coloured where measured")
+        if model_Q is None or len(model_Q) < 2:
+            return
+        self._line(model_Q, model_I, pg.mkPen((150, 150, 150), width=1.2), "Model (pinhole)")
+        all_q = [np.asarray(model_Q, dtype=float)]
+        for res in results:
+            color = INSTRUMENT_COLORS.get(res.instrument, (60, 60, 60))
+            name = res.instrument.upper()
+            pred = res.prediction
+            if pred is None:
+                self._legend.addItem(pg.PlotDataItem(pen=pg.mkPen(color)), f"{name}: failed")
+                continue
+            q_pos = pred.Q[pred.Q > 0]
+            all_q.append(q_pos)
+            region = pg.LinearRegionItem(values=(np.log10(q_pos.min()), np.log10(q_pos.max())),
+                                         brush=pg.mkBrush(*color, 14), movable=False)
+            for edge in region.lines:                  # instrument range: a tint, not a line
+                edge.setPen(pg.mkPen(None))
+            region.setZValue(-20)
+            self.plot.addItem(region)
+            if pred.signal_start_q and pred.signal_end_q:
+                inside = (model_Q >= pred.signal_start_q) & (model_Q <= pred.signal_end_q)
+                label = f"{name}: {pred.signal_start_q:.2g}–{pred.signal_end_q:.2g} 1/Å"
+                self._line(model_Q, np.where(inside, model_I, np.nan),
+                           pg.mkPen(color, width=4), label)
+            else:
+                self._legend.addItem(pg.PlotDataItem(pen=pg.mkPen(color, width=4)),
+                                     f"{name}: no signal")
+        I = np.asarray(model_I, dtype=float)
+        I = I[np.isfinite(I) & (I > 0)]
+        if I.size >= 2:                                # the whole model: high-Q segments matter
+            lo, hi = np.log10(I.min()) - 0.3, np.log10(I.max()) + 0.3
+            self.plot.setYRange(lo, hi, padding=0)
+        self._x_range(np.concatenate(all_q))
 
     def export_image(self, path: str) -> None:
         """Save the plot as an image (format from the file extension)."""

@@ -72,7 +72,7 @@ variables are usually already set and the block can be left out.
 | instrument | `matilda_fitness_report()` | The front-to-back report as Markdown, with status and problems. Never written anywhere by Matilda |
 | scans | `matilda_list_scans(plans, hours, limit)` | Recent tune / find scans from Tiled: instrument centroid, FWHM, SNR, good/bad verdict and reason; warns when energies differ |
 | plan | `matilda_list_reference_blanks()` | Reference blanks for planning: technique, energy, slit length, Q range, date measured, notes |
-| plan | `matilda_simulate(blank, model_path, thickness_mm, model_curve, transmission, formula, density, exposure_s, n_points, q_unit)` | Predict what USAXS / SAXS / WAXS will record for a sample from a model on absolute scale: T, μ and optimum thickness, multiple scattering, reduction Qmin and range of signal, ratio per Q decade, decimated curves |
+| plan | `matilda_simulate(blank, model_path, thickness_mm, model_curve, transmission, formula, density, exposure_s, n_points, q_unit, companions)` | Predict what USAXS / SAXS / WAXS will record for a sample from a model on absolute scale: T, μ and optimum thickness, multiple scattering, reduction Qmin and range of signal, ratio per Q decade, dose, decimated curves; `companions=true` adds the same sample on the other instruments |
 
 Only `matilda_reduce` writes; the planning tools read their files read-only. The instrument tools need Channel Access (see
 [instrument-checks.md](instrument-checks.md)); the scan tool needs Tiled
@@ -113,6 +113,13 @@ or a composition. When neither `transmission` nor `formula` is given, a
 Matilda-reduced model file supplies its measured T, scaled to the requested
 thickness by Beer-Lambert (`transmission_source: "model file"`). The result
 lists `available_curves` when the file holds several.
+
+- **Dose:** `dose` is the radiation dose of the planned measurement (water
+  assumed without a formula).
+- **Companions:** `companions=true` adds a short result (Q range, ratio per
+  decade, dose) for the same blank on the other instruments. These are
+  reference blanks with the same name, or the same file in the sibling
+  `_usaxs` / `_saxs` / `_waxs` folders, which must be inside the data root.
 
 ### Server settings (environment)
 

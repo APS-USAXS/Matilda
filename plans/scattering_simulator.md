@@ -1,7 +1,8 @@
 # USAXS scattering simulator: predict a measurement from a model (port of Igor `IN3M_CalculateDataFromModel`)
 
-Status: **M1–M4 done 2026-12-29 on branch `feature/scattering-simulator`; results in
-§11–14.** Next: M5. Waiting on JIL: the first reference blanks, and a strongly
+Status: **M1–M5 done 2026-12-29 on branch `feature/scattering-simulator`; results in
+§11–15.** Open: P_s validation on a strongly multiply-scattering dataset; pyIrena-side
+markers for the two vendored modules; AIDA installing the skill; release (0.5.0). Waiting on JIL: the first reference blanks, and a strongly
 multiply-scattering USAXS dataset to validate P_s (§11).
 
 | Date | Change |
@@ -9,6 +10,7 @@ multiply-scattering USAXS dataset to validate P_s (§11).
 | 2026-12-29 | First draft. Igor tool read (`SAXS_IgorCode/User Procedures/Indra 2/IN3_CalcScattering.ipf` v1.2); Matilda USAXS and SAXS/WAXS calibration read; pyIrena surveyed for reusable modules. |
 | 2026-12-29 | JIL decisions D1–D9. Igor formula rejected as wrong (D1). As-measured plot is the default (D2). New reference blanks come from JIL, and arbitrary blank files are supported (D4). No built-in quick models: models come from pyIrena Modeling / Unified fit on absolute scale (D6), so inline-array models were dropped from the MCP as well. Name: "USAXS scattering simulator" (D7). |
 | 2026-12-29 | M2: GUI, launcher button, user guide with closure figure (§12). |
+| 2026-12-29 | M5: dose, pyIrena template, combined USAXS + SAXS + WAXS view (§15). |
 | 2026-12-29 | M4: six reference blanks from JIL (21 keV, air and water in NMR tube; USAXS, SAXS, WAXS), §14. |
 | 2026-12-29 | M3: MCP tools `matilda_list_reference_blanks`, `matilda_simulate`, skill `experiment-planning` (§13). |
 | 2026-12-29 | D4 distribution decided (JIL): reference blanks ship as JSON inside the package, as Igor did, plus any blank file the user picks. M1 implemented and validated (§11). P_s validation is still open: TestSet has no strongly multiply-scattering sample. |
@@ -468,3 +470,69 @@ pyIrena: add both markers and a `Matilda/matilda/simulate` target (a sibling of
 - **GUI** starts with the first reference blank loaded.
 - **Tests:** shipped blanks load, match their ids, and carry no local paths; the template
   curve is skipped. Full suite 640 passed.
+
+
+## 15. M5 results (2026-12-29)
+
+**Dose (§4.5).** `forward.planned_dose()` runs the reduction's own `dose.sample_dose.compute_dose`.
+Inputs:
+- the blank's `RawDoseInputs`: beam size, I0 ion-chamber charge, scan or exposure time;
+- the planned T and thickness;
+- the user's formula and density, with water assumed and marked when there are none.
+
+The blank's own composition is cleared. A planned exposure scales the I0 charge and the time
+(same beam). With the shipped blanks and 2 mm water at 21 keV:
+- USAXS 90 s: 15 kGy;
+- SAXS 20 s: 2.5 kGy;
+- water-tube USAXS with relative T = 0.99: 9.3 kGy. The dose module's theory path uses the T
+  from formula + density, so a container blank does not make the dose vanish.
+
+Older scaler-chain blanks (no I0 current) give the dose per 10¹² ph/mm². Also in
+`Prediction.summary()["dose"]` (with `text`), the GUI summary, and the MCP result.
+
+**pyIrena template.**
+- Code: `simulate/template.py`, with `template_spec(blanks)` and `write_pyirena_template(path,
+  spec)`. pyIrena's `core/model_data.py` is vendored byte-identically (`ModelDataSpec`: grid,
+  placeholder, spec JSON), like `smearing.py`. The file layout mirrors pyIrena's writer (JIL's
+  `model_data.h5` was the reference).
+- Grid: pinhole, log. For USAXS it starts at half the FWHM in Q, so the multiple-scattering
+  integral reaches the rocking-curve region. It ends at (Qmax² + dQl²)^½, so no smearing
+  extrapolation is needed. 75 points per decade, ends rounded to 2 digits.
+- **Verified in pyIrena's own environment:** `is_model_data_file` is True, `read_model_data_spec`
+  returns the spec, and `list_nxcansas_datasets` / `readGenericNXcanSAS` read the data, for a
+  USAXS-only and a USAXS + SAXS + WAXS template.
+- A template never overwrites a non-template file. Its placeholder curve is not offered as a
+  model.
+
+**Combined view.**
+- `instrument_blank.companion_blanks()`: for reference ids, same suffix; for files, the same
+  file name in the sibling `_usaxs` / `_saxs` / `_waxs` folders (no guessing of other scan
+  numbers). In the Myers folder this finds `AirBlank_0422.hdf` for SAXS, not the 0420 JIL
+  named, because only an exact match is used.
+- `combined.combined_predictions()` takes injectable loader and preparer (the GUI caches
+  both). Exposure applies to the selected instrument only. A failing companion carries its
+  error.
+- GUI view "Combined USAXS + SAXS + WAXS (Q coverage)": the model, thick in each
+  instrument's colour where it sees the sample, on a tint of its Q range; one summary line
+  per instrument with range and dose. MCP: `companions=true`.
+- With JIL's Modeling model at 2 mm on the air blanks: USAXS 4.5e-4–0.044 Å⁻¹, SAXS
+  0.062–0.083, WAXS nothing. The gap between USAXS and SAXS, with no overlap to merge on, is
+  exactly what the view is for.
+
+**Also fixed / changed.**
+- Formula and density are used with an entered T (μ, optimum thickness, dose). A formula
+  without a density is then a warning, not an error.
+- The T-vs-composition warning now names the container-blank case.
+- `SimulatorPlot.clear()` resets the view limits. Limits from the as-measured view clamped the
+  combined view's range by 3.7 decades.
+
+**Tests:** 648 passed (vendored copy, template layout and Q coverage, dose scaling and
+composition handling, companions, combined predictions, GUI combined view + template, MCP
+companions).
+
+**Still open:**
+- P_s validation on a strongly multiply-scattering dataset.
+- pyIrena: `__version__` and the do-not-edit note in `core/smearing.py` and
+  `core/model_data.py`, plus a sync script targeting `Matilda/matilda/simulate`.
+- AIDA: install `experiment-planning`.
+- Release: version 0.5.0 and tag.

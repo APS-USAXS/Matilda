@@ -27,14 +27,19 @@ import webbrowser
 
 from matilda.simulate import (
     InstrumentBlank,
+    InstrumentResult,
     ModelCurve,
     Prediction,
+    combined_predictions,
+    companion_blanks,
     list_model_curves,
     list_reference_blanks,
     load_instrument_blank,
     load_model_curve,
     predict,
     prepare,
+    template_spec,
+    write_pyirena_template,
 )
 from matilda.simulate.export import write_prediction_csv
 from matilda.simulate.forward import MULTIPLE_SCATTERING_LIMIT
@@ -66,7 +71,7 @@ from .._qt import (
     QWidget,
     Signal,
 )
-from .plot_panel import AS_MEASURED, REDUCED, SimulatorPlot
+from .plot_panel import AS_MEASURED, COMBINED, REDUCED, SimulatorPlot
 
 WINDOW_TITLE = "Matilda — USAXS scattering simulator"
 SESSION_FILE = os.path.expanduser("~/.matilda_simulator_session.json")
@@ -113,6 +118,9 @@ class SimulatorWindow(QMainWindow):
         self.blank: InstrumentBlank | None = None
         self.model: ModelCurve | None = None
         self.prediction: Prediction | None = None
+        self.combined: list[InstrumentResult] = []
+        self._blank_cache: dict[str, InstrumentBlank] = {}
+        self._prep_cache: dict = {}
         self._prepared = None
         self._prepared_key = None
         self._job: BlankLoadJob | None = None
@@ -285,6 +293,9 @@ class SimulatorWindow(QMainWindow):
         form.addRow(self.rb_formula, QLabel("T = exp(−μ·d) at the blank's energy"))
         self.le_formula = QLineEdit()
         self.le_formula.setPlaceholderText("e.g. SiO2, C8H8, H2O, kapton")
+        self.le_formula.setToolTip("Sample composition: gives T in 'From composition' mode, and "
+                                   "μ, optimum thickness and the dose in both modes (water is "
+                                   "assumed for the dose when empty).")
         form.addRow("Formula", self.le_formula)
         self.sp_density = QDoubleSpinBox()
         self.sp_density.setDecimals(4)
@@ -318,9 +329,14 @@ class SimulatorWindow(QMainWindow):
         lay = QVBoxLayout(box)
         self.rb_measured = QRadioButton("As measured (blank and sample)")
         self.rb_reduced = QRadioButton("Reduced (predicted I(Q) ± σ)")
+        self.rb_combined = QRadioButton("Combined USAXS + SAXS + WAXS (Q coverage)")
+        self.rb_combined.setToolTip("The same sample on the blank's companions: reference blanks "
+                                    "with the same name, or the same file in the sibling "
+                                    "_usaxs / _saxs / _waxs folders")
         self._view_mode = QButtonGroup(self)
         self._view_mode.addButton(self.rb_measured)
         self._view_mode.addButton(self.rb_reduced)
+        self._view_mode.addButton(self.rb_combined)
         self.rb_measured.setChecked(True)
         self.chk_errors = QCheckBox("Error bars")
         self.chk_model = QCheckBox("Show model")
@@ -328,6 +344,8 @@ class SimulatorWindow(QMainWindow):
         for w in (self.rb_measured, self.rb_reduced, self.chk_errors, self.chk_model):
             lay.addWidget(w)
             w.toggled.connect(self._redraw)
+        lay.insertWidget(2, self.rb_combined)
+        self.rb_combined.toggled.connect(self._schedule)
         row = QHBoxLayout()
         self.btn_csv = QPushButton("Export CSV…")
         raised_buttons.set_role(self.btn_csv, "tool")
@@ -338,6 +356,14 @@ class SimulatorWindow(QMainWindow):
         row.addWidget(self.btn_csv)
         row.addWidget(self.btn_image)
         lay.addLayout(row)
+        self.btn_template = QPushButton("pyIrena template…")
+        raised_buttons.set_role(self.btn_template, "tool")
+        self.btn_template.setToolTip("Write a pyIrena model-data template (Q grid, I = 1) that "
+                                     "covers this blank (in the combined view: all instruments). "
+                                     "Calculate your model on it in pyIrena Modeling, save, and "
+                                     "load the file here as the model.")
+        self.btn_template.clicked.connect(self._export_template)
+        lay.addWidget(self.btn_template)
         return box
 
     def _set_qunit_visible(self, visible: bool) -> None:
@@ -538,9 +564,7 @@ class SimulatorWindow(QMainWindow):
     # =========================================================================
 
     def _T_mode_changed(self, *_args) -> None:
-        by_formula = self.rb_formula.isChecked()
-        self.sp_T.setEnabled(not by_formula)
-        self.le_formula.setEnabled(by_formula)
+        self.sp_T.setEnabled(not self.rb_formula.isChecked())
         self._schedule()
 
     def _density_changed(self, *_args) -> None:
@@ -550,10 +574,12 @@ class SimulatorWindow(QMainWindow):
     def _inputs(self) -> dict:
         density = self.sp_density.value() or None
         exposure = self.sp_exposure.value() or None
+        formula = self.le_formula.text().strip() or None
         if self.rb_formula.isChecked():
-            return {"transmission": None, "formula": self.le_formula.text().strip() or None,
-                    "density": density, "exposure_s": exposure}
-        return {"transmission": self.sp_T.value(), "formula": None, "density": density,
+            return {"transmission": None, "formula": formula, "density": density,
+                    "exposure_s": exposure}
+        # Entered T; a formula still gives μ, the optimum thickness and the dose.
+        return {"transmission": self.sp_T.value(), "formula": formula, "density": density,
                 "exposure_s": exposure}
 
     # =========================================================================
@@ -565,6 +591,7 @@ class SimulatorWindow(QMainWindow):
 
     def _invalidate_and_schedule(self, *_args) -> None:
         self._prepared_key = None
+        self._prep_cache.clear()
         self._schedule()
 
     def recompute(self) -> None:
@@ -572,6 +599,7 @@ class SimulatorWindow(QMainWindow):
         self._timer.stop()
         blank = self._effective_blank()
         self.prediction = None
+        self.combined = []
         if blank is None:
             self.plot.clear()
             self.summary.setHtml(_message_html("Choose a blank: a reference blank, or a blank "
@@ -600,14 +628,42 @@ class SimulatorWindow(QMainWindow):
             self.sp_T.blockSignals(True)
             self.sp_T.setValue(self.prediction.transmission)
             self.sp_T.blockSignals(False)
+        text = summary_html(self.prediction)
+        if self.rb_combined.isChecked():
+            self.statusBar().showMessage("Predicting on the other instruments…")
+            self.combined = combined_predictions(
+                blank, self.model, self.sp_thickness.value(), loader=self._load_cached,
+                preparer=lambda b, m: self._prepare_cached(b, m, inputs["density"]),
+                primary=self.prediction, **inputs)
+            self.statusBar().clearMessage()
+            text = combined_html(self.combined) + "<hr>" + text
         self._redraw()
-        self.summary.setHtml(summary_html(self.prediction))
+        self.summary.setHtml(text)
+
+    def _load_cached(self, source: str) -> InstrumentBlank:
+        """Companion blanks, loaded once per session (pyFAI integration takes a second)."""
+        if source not in self._blank_cache:
+            self._blank_cache[source] = load_instrument_blank(source)
+        return self._blank_cache[source]
+
+    def _prepare_cached(self, blank: InstrumentBlank, model: ModelCurve, density):
+        key = (blank.source, blank.slit_length)
+        if key not in self._prep_cache:
+            self._prep_cache[key] = prepare(blank, model, model_density=density)
+        return self._prep_cache[key]
 
     def _redraw(self, *_args) -> None:
         if self.prediction is None:
             if self.blank is not None and self.model is None:
                 self.plot.show_blank(self._effective_blank(),
                                      show_errors=self.chk_errors.isChecked())
+            return
+        if self.rb_combined.isChecked():
+            if not self.combined:                     # switched to combined: compute first
+                self._schedule()
+                return
+            self.plot.show_combined(self.combined, self.prediction.pinhole_Q,
+                                    self.prediction.pinhole_I)
             return
         self.plot.show_prediction(self.prediction,
                                   mode=REDUCED if self.rb_reduced.isChecked() else AS_MEASURED,
@@ -634,6 +690,38 @@ class SimulatorWindow(QMainWindow):
             "model": f"{self._model_path} [{self.cb_curve.currentData()}]",
         })
         self.statusBar().showMessage(f"Saved {path}", 5000)
+
+    def _export_template(self) -> None:
+        if self.blank is None:
+            self.statusBar().showMessage("Choose a blank first: the template covers its Q range.",
+                                         6000)
+            return
+        path, _ = QFileDialog.getSaveFileName(self, "pyIrena model-data template",
+                                              os.path.join(self._last_dir, "model_data.h5"),
+                                              "HDF5 (*.h5)")
+        if path:
+            self.export_template(path)
+
+    def export_template(self, path: str) -> None:
+        """Write a pyIrena model-data template for the blank (combined view: and companions)."""
+        blanks = [self._effective_blank()]
+        if self.rb_combined.isChecked():
+            for source in companion_blanks(self.blank).values():
+                try:
+                    blanks.append(self._load_cached(source))
+                except Exception:              # noqa: BLE001 - a missing companion only narrows Q
+                    pass
+        spec = template_spec(blanks)
+        try:
+            write_pyirena_template(path, spec, overwrite=True,
+                                   note="Q range from: " + ", ".join(
+                                       os.path.basename(b.source) for b in blanks) + ".")
+        except (FileExistsError, OSError, ValueError) as exc:
+            self.statusBar().showMessage(f"Template not written: {exc}", 10000)
+            return
+        self.statusBar().showMessage(
+            f"Template written: {path} ({spec.describe()}). Calculate your model on it in "
+            "pyIrena Modeling, save, and load it here.", 15000)
 
     def _export_image(self) -> None:
         path, _ = QFileDialog.getSaveFileName(self, "Save plot image", self._last_dir,
@@ -662,7 +750,8 @@ class SimulatorWindow(QMainWindow):
             "formula": self.le_formula.text(),
             "density": self.sp_density.value(),
             "exposure_s": self.sp_exposure.value(),
-            "view": REDUCED if self.rb_reduced.isChecked() else AS_MEASURED,
+            "view": (REDUCED if self.rb_reduced.isChecked() else
+                     COMBINED if self.rb_combined.isChecked() else AS_MEASURED),
             "errors": self.chk_errors.isChecked(),
             "show_model": self.chk_model.isChecked(),
             "last_dir": self._last_dir,
@@ -704,7 +793,8 @@ class SimulatorWindow(QMainWindow):
                 spin.setValue(float(state[key]))
         self.le_formula.setText(state.get("formula") or "")
         (self.rb_formula if state.get("T_mode") == "formula" else self.rb_T).setChecked(True)
-        (self.rb_reduced if state.get("view") == REDUCED else self.rb_measured).setChecked(True)
+        {REDUCED: self.rb_reduced, COMBINED: self.rb_combined}.get(
+            state.get("view"), self.rb_measured).setChecked(True)
         self.chk_errors.setChecked(bool(state.get("errors", False)))
         self.chk_model.setChecked(bool(state.get("show_model", True)))
         if state.get("q_unit") in ("1/angstrom", "1/nm"):
@@ -753,6 +843,31 @@ def _q(value) -> str:
     return "—" if value is None else f"{value:.3g} 1/Å"
 
 
+def combined_html(results: list[InstrumentResult]) -> str:
+    """One line per instrument: where it sees the sample, and the dose it gives."""
+    if len(results) < 2:
+        return ("<b>Combined:</b> <span style='color:#e67e22'>no companion blanks found for this "
+                "blank (reference blanks with the same name, or the same file in the sibling "
+                "_usaxs / _saxs / _waxs folders).</span>")
+    lines = []
+    for r in results:
+        name = r.instrument.upper()
+        if r.prediction is None:
+            lines.append(f"<b>{name}</b>: <span style='color:#c0392b'>"
+                         f"{html.escape(r.error or 'failed')}</span>")
+            continue
+        p = r.prediction
+        rng = (f"signal {_q(p.signal_start_q)} to {_q(p.signal_end_q)}" if p.signal_start_q
+               else "<span style='color:#c0392b'>no usable signal</span>")
+        dose = ""
+        if p.dose:
+            from matilda.dose.sample_dose import dose_summary_text
+            dose = f"; {html.escape(dose_summary_text(p.dose) or '')}"
+        lines.append(f"<b>{name}</b> ({html.escape(os.path.basename(str(r.source)))}): "
+                     f"{rng}{dose}")
+    return "<b>Combined:</b><br>" + "<br>".join(lines)
+
+
 def summary_html(pred: Prediction) -> str:
     """The diagnostics of one prediction as HTML for the summary box."""
     rows = []
@@ -778,6 +893,11 @@ def summary_html(pred: Prediction) -> str:
         rows.append(line)
     else:
         rows.append("<b>Multiple scattering:</b> needs the pinhole model (not estimated).")
+
+    if pred.dose:
+        from matilda.dose.sample_dose import dose_summary_text
+        dose_text = dose_summary_text(pred.dose) or pred.dose.get("dose_reason") or "—"
+        rows.append(f"<b>Dose</b> (this measurement): {html.escape(dose_text)}")
 
     q_line = "<b>Q range:</b> "
     if pred.reduction_qmin is not None:

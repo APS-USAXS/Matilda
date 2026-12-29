@@ -210,3 +210,29 @@ def test_starts_with_the_first_reference_blank(app):
     assert w.blank.source == w.cb_reference.currentData()
     assert "Load a model" in w.summary.toPlainText()
     w.close()
+
+
+def test_combined_view_and_template_export(app, tmp_path):
+    from matilda.simulate import list_reference_blanks
+    if "usaxs_21keV_air" not in {r["id"] for r in list_reference_blanks()}:
+        pytest.skip("reference blanks not shipped")
+    model = tmp_path / "model.dat"
+    model.write_text("\n".join(f"{q:.6g} {3e-8 * q ** -4 + 0.05:.6g}"
+                               for q in np.geomspace(2e-5, 6.0, 400)))
+    w = _window(app)
+    w.cb_reference.setCurrentIndex(w.cb_reference.findData("usaxs_21keV_air"))
+    w._blank_source_changed()
+    w.load_model_file(str(model))
+    w.rb_combined.setChecked(True)
+    w.recompute()
+    assert [r.instrument for r in w.combined] == ["usaxs", "saxs", "waxs"]
+    text = w.summary.toPlainText()
+    assert "Combined" in text and "SAXS" in text and "Dose" in text
+    out = tmp_path / "template.h5"
+    w.export_template(str(out))
+    import h5py
+    with h5py.File(out, "r") as f:
+        spec = json.loads(f.attrs["pyirena_model_data"])
+    assert spec["q_min"] < 1e-4 and spec["q_max"] > 3.0           # USAXS low Q to WAXS high Q
+    assert "combined" == w.state()["view"]
+    w.close()

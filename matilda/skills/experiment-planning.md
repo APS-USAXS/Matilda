@@ -54,6 +54,10 @@ matilda_simulate(blank="<id or blank file>", model_path="<model file>",
   usable with a USAXS blank of the same slit length.
 - To compare thicknesses, call again with another `thickness_mm`. With a
   formula, T follows automatically.
+- `companions=true` gives the same sample on the other instruments in one
+  call, each with its `q_range`, `ratio_by_decade` and `dose`. Use it for
+  "which technique covers what". Point out gaps: if USAXS's `signal_end_q`
+  is below SAXS's `signal_start_q`, there is no overlap to merge the two on.
 
 ## Reading the result
 
@@ -64,6 +68,7 @@ matilda_simulate(blank="<id or blank file>", model_path="<model file>",
 | `ratio_by_decade` | (sample / T) / blank per Q decade. Near 1 means only blank there; ≫ 1 means strong signal |
 | `sample.transmission`, `mu_per_cm`, `optimum_thickness_mm` | T used; with a formula also μ and 1/μ, the thickness of maximum signal. Far thinner than 1/μ is weak but clean; much thicker loses signal to absorption |
 | `multiple_scattering` | `scattering_probability` over the model's Q range. Above 10 % (`exceeds_limit`), suggest `thickness_for_limit_mm` or less: USAXS data then need the MSAXS correction and get unreliable. If `dominated_by_low_q` is true, the number is a **lower bound** and the real one may be much larger; say so, and suggest extending the model to lower Q |
+| `dose` | Radiation dose of this measurement (`text`, `dose_Gy`, `dose_reported_as`). Water is assumed without a formula; say so. Add the instruments up for a USAXS + SAXS + WAXS sequence |
 | `curves` | Decimated curves for a plot: `as_measured` (blank and predicted sample in instrument units) and `reduced` (predicted I(Q) ± σ in cm⁻¹) |
 | `warnings`, `notes` | Quote them: model not covering the blank's Q range, extrapolation, T disagreeing with the composition, tabulated density used |
 

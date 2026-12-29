@@ -7,6 +7,28 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added — scattering simulator extras: dose, pyIrena template, combined view (2026-12-29)
+
+- **Predicted dose** of the planned measurement:
+  - Shown in the GUI summary, in `Prediction.dose` and in the MCP result.
+  - Calculated by the reduction's own dose code: flux from the blank's I0
+    ion chamber, the user's composition (water when none).
+  - The planned exposure scales it; the blank's own composition is never
+    used.
+- **"pyIrena template…"** (GUI) and `write_pyirena_template` write a pyIrena
+  model-data file whose Q grid covers the blank(s). Calculate the model on it
+  in pyIrena Modeling and load it back. pyIrena's own reader accepts it.
+  pyIrena's `core/model_data.py` is vendored byte-identically for the grid.
+- **Combined view**, "USAXS + SAXS + WAXS (Q coverage)":
+  - The same sample on the blank's companions: reference blanks with the
+    same name, or the same file in the sibling `_usaxs` / `_saxs` / `_waxs`
+    folders.
+  - Plotted as the model coloured where each instrument sees it.
+  - MCP: `matilda_simulate(..., companions=true)`.
+- Formula and density are usable with an entered T (for μ, optimum thickness,
+  dose). A formula without a density is then a warning, not an error.
+- Plot fix: limits from one view no longer clamp the next view's range.
+
 ### Added — reference blanks for the scattering simulator (2026-12-29)
 
 - Six reference blanks ship with Matilda, all 21 keV, 2026-12 setup, FX4

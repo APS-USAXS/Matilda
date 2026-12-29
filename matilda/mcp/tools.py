@@ -221,7 +221,8 @@ def list_reference_blanks() -> dict[str, Any]:
 def simulate(blank: str, model_path: str, thickness_mm: float, model_curve: str | None = None,
              transmission: float | None = None, formula: str | None = None,
              density: float | None = None, exposure_s: float | None = None,
-             n_points: int = 150, q_unit: str = "1/angstrom") -> dict[str, Any]:
+             n_points: int = 150, q_unit: str = "1/angstrom",
+             companions: bool = False) -> dict[str, Any]:
     """Predict what the instrument will record for a sample (read-only; writes nothing).
 
     The blank is a reference id (:func:`list_reference_blanks`) or a blank scan
@@ -229,8 +230,11 @@ def simulate(blank: str, model_path: str, thickness_mm: float, model_curve: str 
     NXcanSAS, ASCII). With neither ``transmission`` nor ``formula``, a model
     file that records the sample's measured transmission and thickness (a
     Matilda reduction) supplies T, scaled to ``thickness_mm`` by Beer-Lambert.
+    ``companions`` adds the same prediction (Q range, ratio per decade, dose; no
+    curves) on the blank's companions on the other instruments.
     """
     from ..simulate import (
+        combined_predictions,
         list_model_curves,
         list_reference_blanks,
         load_instrument_blank,
@@ -293,6 +297,17 @@ def simulate(blank: str, model_path: str, thickness_mm: float, model_curve: str 
     result["notes"] = notes + result["notes"]
     if from_model_file:
         result["sample"]["transmission_source"] = "model file"
+    if companions:
+        def _confined(source: str):
+            if os.path.isfile(source):
+                source = str(POLICY.resolve_file(source))
+            return load_instrument_blank(source)
+        results = combined_predictions(
+            instrument, model, thickness_mm, loader=_confined,
+            preparer=lambda b, m: prepare(b, m, model_density=density), primary=pred,
+            transmission=transmission, formula=formula, density=density, exposure_s=exposure_s)
+        # Companions outside the data root fail one by one (PATH_OUTSIDE_ROOT text in 'error').
+        result["companions"] = [r.summary() for r in results if r.source != instrument.source]
     return {
         "blank": instrument.describe(),
         "model": {"path": model_file, "curve_id": model.curve_id, "label": model.label,

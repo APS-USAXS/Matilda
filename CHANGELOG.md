@@ -7,6 +7,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Changed — `matilda-gui` is now the Matilda panel (2026-12-28)
+
+- `matilda-gui` opens a small panel with one button per desktop tool (Data
+  reduction, Sample plates, Scan viewer), so users need a single command.
+  Each button runs its tool in a separate process: a crash or hung query in
+  one tool cannot freeze the others, and closing the panel leaves open tools
+  running. A tool that exits with an error is reported in a dialog.
+- The data reduction GUI is now `matilda-reduce` (previously `matilda-gui`).
+  `matilda-sample-plates` and `matilda-scans` are unchanged.
+- `matilda/gui/launcher.py`: a new tool is one entry in `TOOLS`;
+  `tests/test_launcher.py` fails if a GUI console script has no button.
+- The `reduction_client` provenance value stays `matilda-gui`, so saved
+  files are unchanged.
+
 ### Added — radiation dose per reduced measurement (2026-12-27)
 
 - Every calibrated USAXS / SAXS / WAXS reduction (daemon, GUI, MCP) records

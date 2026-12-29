@@ -340,7 +340,7 @@ Interactive data reduction GUI (USAXS/SAXS/WAXS).
 
 Launched via:
 ```bash
-matilda-gui                  # installed console script
+matilda-reduce               # installed console script (or the matilda-gui panel)
 ```
 
 Features: file tree with auto blank selection, per-technique parameter tabs
@@ -431,7 +431,8 @@ Matilda/
 │       ├── __init__.py
 │       ├── _qt.py                  # Single Qt import point (PySide6)
 │       ├── sample_plate_setup.py   # Sample Plate Setup GUI
-│       └── data_reduction/         # matilda-gui data reduction application
+│       ├── launcher.py             # matilda-gui panel: one button per tool
+│       └── data_reduction/         # matilda-reduce data reduction application
 ├── tests/
 │   ├── __init__.py
 │   └── manual_test.py

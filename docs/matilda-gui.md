@@ -6,7 +6,8 @@
 
 ## Overview
 
-The Matilda GUI (`matilda-gui`) is a desktop application for interactive
+The Matilda data reduction GUI (`matilda-reduce`, or the **Data reduction**
+button in the `matilda-gui` panel) is a desktop application for interactive
 reduction of USAXS, SAXS, and WAXS data collected at APS beamline 12-ID-E.
 It provides the same data reduction pipeline as the Matilda daemon but with
 user-controlled parameters, visual feedback, and the ability to re-reduce
@@ -18,8 +19,11 @@ data with different settings.
 
 ```bash
 conda activate matilda
-matilda-gui
+matilda-gui        # the Matilda panel, then click "Data reduction"
+matilda-reduce     # or open the reduction GUI directly
 ```
+
+Up to version 0.4.0, `matilda-gui` opened this window directly.
 
 Or from Python:
 

@@ -18,7 +18,8 @@ pip install -e ".[gui,dev]"   # dev install
 pytest                        # full suite (tests/, test_*.py only)
 ruff check matilda/           # lint
 matilda                       # the polling daemon (beamline only)
-matilda-gui                   # interactive data reduction
+matilda-gui                   # launcher panel: one button per GUI tool (gui/launcher.py TOOLS)
+matilda-reduce                # interactive data reduction
 matilda-sample-plates         # sample-plate position editor
 matilda-scans                 # scan viewer: tune/find scans from Tiled (staff)
 matilda-instrument doctor     # instrument checks (needs .[epics]): check / fitness / tunes / doctor
@@ -70,7 +71,8 @@ matilda.py  ── polling loop (5 s sleep between cycles)
 | `matilda/technique_detector.py` | Fly/step/SAXS/WAXS detection (h5py only; GUI + batch) |
 | `matilda/plotData.py` | matplotlib JPEG plots (target for pyqtgraph replacement) |
 | `matilda/gui/_qt.py` | Single Qt import point for `gui/` — import Qt names from here |
-| `matilda/gui/data_reduction/` | Interactive reduction GUI |
+| `matilda/gui/launcher.py` | `matilda-gui` panel; `TOOLS` lists the buttons, each tool runs in its own process. A new GUI tool = one `TOOLS` entry (test enforces it for GUI console scripts) |
+| `matilda/gui/data_reduction/` | Interactive reduction GUI (`matilda-reduce`) |
 | `matilda/gui/sample_plate_setup.py` | Sample-plate editor |
 | `matilda/gui/scan_viewer/` | Scan viewer GUI (`matilda-scans`); thin front end over `scan_data` |
 

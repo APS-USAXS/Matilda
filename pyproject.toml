@@ -130,8 +130,12 @@ matilda-instrument = "matilda.instrument.cli:main"
 matilda-mcp = "matilda.mcp.server:main"
 
 # GUI tool entry points (require pip install matilda[gui]):
+# matilda-gui is the launcher panel: one button per tool (matilda/gui/launcher.py
+# TOOLS).  A new GUI tool gets a button there; its own script below is optional.
+# Up to 0.4.0 matilda-gui opened the reduction GUI, now matilda-reduce.
+matilda-gui = "matilda.gui.launcher:main"
+matilda-reduce = "matilda.gui.data_reduction:main"
 matilda-sample-plates = "matilda.gui.sample_plate_setup:run_sample_plate_setup"
-matilda-gui = "matilda.gui.data_reduction:main"
 matilda-scans = "matilda.gui.scan_viewer:main"
 
 [tool.setuptools.packages.find]

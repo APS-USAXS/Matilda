@@ -104,6 +104,11 @@ def _detect_usaxs(full_path: str, folder: str) -> str:
             # Flyscans often have a continuous-scan marker
             if "/entry/data/AR_start" in f or "/entry/data/upd2" in f:
                 return "Flyscan"
+            # Every fly scan (scaler and FX4 chain) has the /entry/flyScan
+            # group importFlyscan reads; without this check a fly scan outside
+            # a *flyscan* / *_usaxs* folder was "Unknown".
+            if "/entry/flyScan" in f:
+                return "Flyscan"
     except Exception:
         pass
 

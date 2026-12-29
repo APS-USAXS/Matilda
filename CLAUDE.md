@@ -65,6 +65,7 @@ matilda.py  ── polling loop (5 s sleep between cycles)
 | `matilda/instrument/` | Read-only EPICS instrument checks (ex-aievaluator): component registry (`status.py`), pure rules (`rules.py`), JSON definition + override, Markdown report, `matilda-instrument` CLI. Headless; pyepics lazy (`[epics]` extra) |
 | `matilda/mcp/` | MCP server (`matilda-mcp`): `tools.py` plain functions, `server.py` the only SDK import, `_mcp_common.py` plumbing shared with pyIrena/Bernardyn. Headless |
 | `matilda/dose/` | Radiation dose per reduction → `dose_*` sasnote keys. `radiation_dose.py` + `radiation_dose_tables.py` are **vendored from pyIrena — never edit here** (`~/GitHub/pyirena/scripts/sync_dose_modules.py`); `ion_chamber.py` (Igor IonChamber port) and `sample_dose.py` (adapter, never raises) are Matilda's. Headless; xraydb lazy |
+| `matilda/simulate/` | USAXS scattering simulator core: blank → instrument (`instrument_blank.py`, read-only; reference blanks JSON), model readers (`model_curve.py`: Matilda, pyIrena results, NXcanSAS, ASCII), forward model S = T·(B + K·d·Ĩ) (`forward.py`). `smearing.py` is **vendored from pyIrena — never edit here**. Headless |
 | `matilda/config.py` | Site config `~/.matilda/config.json` (defaults = beamline values) |
 | `matilda/supportFunctions.py` | Shared helpers; re-exports HDF5 helpers (`F401` allowed) |
 | `matilda/supportNikaFunctions.py` | Nika-derived 2-D routines |
@@ -149,6 +150,7 @@ is the end-to-end guard — keep it passing. Tests must not need Tiled or a disp
 | Working on the scan viewer / tune scans | `docs/scan-viewer.md` (user guide), `PLAN-scan-viewer.md` (design + task list), `TestData/tiled/` fixtures, `scripts/record_tiled_fixtures.py` |
 | Working on the MCP server | `docs/mcp.md` (setup, tools), `plans/mcp_server.md` (design, schedule) |
 | Working on instrument checks | `docs/instrument-checks.md` (user guide, CA setup), `plans/instrument_checks.md` (design, decisions D1–D8) |
+| Working on the scattering simulator | `plans/scattering_simulator.md` (design, decisions D1–D9, validation) |
 | Working on the radiation dose | `docs/radiation-dose.md` (keys, inputs, accuracy), `plans/radiation_dose.md` (design, decisions D1–D6); the method itself is pyIrena's (`pyirena/planning/radiation-dose/PLAN.md`) |
 
 `ControlData/`, `TestData/` and `IgorExample/` are fixtures and references, not

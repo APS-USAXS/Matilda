@@ -7,6 +7,41 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added — USAXS scattering simulator, core (2026-12-29)
+
+- `matilda.simulate` (headless): predicts what a sample will look like on
+  USAXS (fly or step scan, Si 220 or Si 440), SAXS or WAXS, from a blank (the
+  instrument) and a model on absolute scale (pyIrena Modeling / Unified fit
+  result, a reduced measurement, generic NXcanSAS, or ASCII). The forward
+  model S = T·(B + K·d·Ĩ) is the exact inverse of Matilda's reduction. Port and
+  correction of Igor `IN3M_CalculateDataFromModel`, whose `Ĩ·K/T + B + flat/T`
+  is wrong. Design: `plans/scattering_simulator.md`. GUI and MCP follow (M2, M3).
+- Diagnostics: transmission and optimum thickness from formula + density;
+  predicted reduction Qmin and range of usable signal; an uncertainty estimate;
+  multiple-scattering probability over the model's range.
+- Reference blanks (JSON) in `matilda/simulate/reference_blanks/`, made with
+  `scripts/make_reference_blank.py`; the new site setting
+  `reference_blanks_dir` adds or overrides blanks without a release.
+- Blank files are never written: the simulator reads them read-only.
+
+### Changed
+
+- Internal extractions on the reduction path, with no change in numbers. Eight
+  reductions (fly, step, SAXS, WAXS, both counting chains) were checked
+  bit-for-bit before and after.
+  - `computeBlankFlyscan` / `computeBlankStepscan` reduce a blank in memory;
+    `getBlank*` add the cache.
+  - `find_usaxs_qmin_index` is the automatic USAXS Qmin.
+  - `convertSWAXS._monitor_terms` returns the monitor and transmission readings.
+  - `readCachedBlank` reads a current blank cache read-only.
+
+### Fixed
+
+- `detect_technique` recognises a fly scan by its `/entry/flyScan` group.
+  Before, a fly scan outside a `*flyscan*` / `*_usaxs*` folder came out as
+  "Unknown". The markers it looked for (`AR_start`, `upd2`) are in no file.
+  Step-scan detection is unchanged.
+
 ### Changed — `matilda-gui` is now the Matilda panel (2026-12-28)
 
 - `matilda-gui` opens a small panel with one button per desktop tool (Data

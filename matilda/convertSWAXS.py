@@ -347,6 +347,54 @@ def _fx4Monitor(frame):
                    "I0_cts_gated nor /entry/control/integral; cannot normalise.")
 
 
+def _monitor_terms(frame, chain, usingSAXS):
+    """Monitor and transmission-diode readings of one area-detector frame.
+
+    Shared by :func:`calibrateAD2DData` (sample and blank) and the scattering
+    simulator (blank only), so both normalise exactly the same way.
+
+    Args:
+        frame: An ``importADData`` dict (uses its ``RawData``).
+        chain: Counting chain, ``CHAIN_FX4`` or ``CHAIN_SCALER``.
+        usingSAXS: True for the SAXS (pinSAXS) geometry, False for WAXS.
+
+    Returns:
+        dict with ``I0``, ``I0gain`` (the monitor), ``TRDiode``,
+        ``TRDiodeGain``, ``TRI0``, ``TRI0gain`` (the transmission measurement).
+    """
+    metadata = frame["RawData"]["metadata"]
+    if chain == CHAIN_FX4:
+        # Monitor: I0_cts_gated is the sum of FX4 samples over the (software
+        # gated) exposure, and /entry/control/integral is a hardlink to it.
+        # It is gain-independent, so the gain is 1.  I0_cts / I0_gain are
+        # still present in the file but are stale scaler/Femto records.
+        terms = {"I0": _fx4Monitor(frame), "I0gain": 1.0}
+        if usingSAXS:
+            # SAXS transmission still comes from the pin-diode measurement
+            # made before the frame; on the FX4 chain both values are pA and
+            # both gains are recorded as exactly 1.
+            terms.update(TRDiode=metadata["Pin_TrPD"], TRDiodeGain=metadata["Pin_TrPDgain"],
+                         TRI0=metadata["Pin_TrI0"], TRI0gain=metadata["Pin_TrI0gain"])
+        else:
+            # WAXS transmission diode.  Use TR_current (pA) — NOT
+            # TR_cts_gated, which is the leftover Total_RBV of whatever fx4
+            # last acquired (in practice the 0.05 s autoscale read), not the
+            # exposure.  Ratio it against I0_current, also a mean in pA, so
+            # the exposure time cancels on both sides.
+            terms.update(TRDiode=metadata["TR_current"], TRDiodeGain=1.0,
+                         TRI0=metadata["I0_current"], TRI0gain=1.0)
+    elif usingSAXS:                                             # this is SAXS
+        terms = {"I0": metadata["I0_cts"], "I0gain": metadata["I0_gain"],
+                 "TRDiode": metadata["Pin_TrPD"], "TRDiodeGain": metadata["Pin_TrPDgain"],
+                 "TRI0": metadata["Pin_TrI0"], "TRI0gain": metadata["Pin_TrI0gain"]}
+    else:                                                       # and this is WAXS
+        I0 = frame["RawData"]["control"]["integral"]
+        terms = {"I0": I0, "I0gain": metadata["I0_gain"],
+                 "TRDiode": metadata["TR_cts"], "TRDiodeGain": metadata["TR_gain"],
+                 "TRI0": I0, "TRI0gain": metadata["I0_gain"]}
+    return terms
+
+
 def calibrateAD2DData(Sample, Blank, thickness_override=None, use_mu=False, mu=None,
                        transmission_override=None):
     '''
@@ -378,70 +426,21 @@ def calibrateAD2DData(Sample, Blank, thickness_override=None, use_mu=False, mu=N
             f"the blank {blankname} with "
             f"{Blank['RawData'].get('chain', CHAIN_SCALER)}. They are not comparable: "
             "one is in counts, the other in picoamps.")
-    #tranimsisions...
-    if chain == CHAIN_FX4:
-        # Monitor: I0_cts_gated is the sum of FX4 samples over the (software
-        # gated) exposure, and /entry/control/integral is a hardlink to it.
-        # It is gain-independent, so the gain is 1.  I0_cts / I0_gain are
-        # still present in the file but are stale scaler/Femto records.
-        sampleI0     = _fx4Monitor(Sample)
-        blankI0      = _fx4Monitor(Blank)
-        sampleI0gain = blankI0gain = 1.0
-        if usingSAXS:
-            # SAXS transmission still comes from the pin-diode measurement
-            # made before the frame; on the FX4 chain both values are pA and
-            # both gains are recorded as exactly 1.
-            sampleTRDiode     = metadata_dict["Pin_TrPD"]
-            sampleTRDiodeGain = metadata_dict["Pin_TrPDgain"]
-            blankTRDiode      = Blank["RawData"]["metadata"]["Pin_TrPD"]
-            blankTRDiodeGain  = Blank["RawData"]["metadata"]["Pin_TrPDgain"]
-            sampleTRI0     = metadata_dict["Pin_TrI0"]
-            sampleTRI0gain = metadata_dict["Pin_TrI0gain"]
-            blankTRI0      = Blank["RawData"]["metadata"]["Pin_TrI0"]
-            blankTRI0gain  = Blank["RawData"]["metadata"]["Pin_TrI0gain"]
-        else:
-            # WAXS transmission diode.  Use TR_current (pA) — NOT
-            # TR_cts_gated, which is the leftover Total_RBV of whatever fx4
-            # last acquired (in practice the 0.05 s autoscale read), not the
-            # exposure.  Ratio it against I0_current, also a mean in pA, so
-            # the exposure time cancels on both sides.
-            sampleTRDiode     = metadata_dict["TR_current"]
-            blankTRDiode      = Blank["RawData"]["metadata"]["TR_current"]
-            sampleTRI0        = metadata_dict["I0_current"]
-            blankTRI0         = Blank["RawData"]["metadata"]["I0_current"]
-            sampleTRDiodeGain = blankTRDiodeGain = 1.0
-            sampleTRI0gain    = blankTRI0gain = 1.0
-    elif usingSAXS:                                             # this is SAXS
-        sampleI0        = Sample["RawData"]["metadata"]["I0_cts"]
-        sampleI0gain    = Sample["RawData"]["metadata"]["I0_gain"]
-        blankI0         = Blank["RawData"]["metadata"]["I0_cts"]
-        blankI0gain     = Blank["RawData"]["metadata"]["I0_gain"]
-        sampleTRDiode     = Sample["RawData"]["metadata"]["Pin_TrPD"]
-        sampleTRDiodeGain = Sample["RawData"]["metadata"]["Pin_TrPDgain"]
-        blankTRDiode      = Blank["RawData"]["metadata"]["Pin_TrPD"]
-        blankTRDiodeGain  = Blank["RawData"]["metadata"]["Pin_TrPDgain"]
-        sampleTRI0     = Sample["RawData"]["metadata"]["Pin_TrI0"]
-        sampleTRI0gain = Sample["RawData"]["metadata"]["Pin_TrI0gain"]
-        blankTRI0      = Blank["RawData"]["metadata"]["Pin_TrI0"]
-        blankTRI0gain  = Blank["RawData"]["metadata"]["Pin_TrI0gain"]
-    else:                                                       # and this is WAXS
-        sampleI0        = Sample["RawData"]["control"]["integral"]
-        sampleI0gain    = Sample["RawData"]["metadata"]["I0_gain"]
-        blankI0         = Blank["RawData"]["control"]["integral"]
-        blankI0gain     = Blank["RawData"]["metadata"]["I0_gain"]
-        sampleTRDiode     = Sample["RawData"]["metadata"]["TR_cts"]
-        sampleTRDiodeGain = Sample["RawData"]["metadata"]["TR_gain"]
-        blankTRDiode      = Blank["RawData"]["metadata"]["TR_cts"]
-        blankTRDiodeGain  = Blank["RawData"]["metadata"]["TR_gain"]
-        sampleTRI0        = sampleI0
-        sampleTRI0gain    = sampleI0gain
-        blankTRI0         = blankI0
-        blankTRI0gain     = blankI0gain
+    # Monitor and transmission-diode readings, per frame (the SAXS/WAXS choice
+    # is the sample's for both frames, as it always was).
+    sa = _monitor_terms(Sample, chain, usingSAXS)
+    bl = _monitor_terms(Blank, chain, usingSAXS)
+    sampleI0, sampleI0gain = sa["I0"], sa["I0gain"]
+    blankI0, blankI0gain = bl["I0"], bl["I0gain"]
+    sampleTRDiode, sampleTRDiodeGain = sa["TRDiode"], sa["TRDiodeGain"]
+    blankTRDiode, blankTRDiodeGain = bl["TRDiode"], bl["TRDiodeGain"]
+    sampleTRI0, sampleTRI0gain = sa["TRI0"], sa["TRI0gain"]
+    blankTRI0, blankTRI0gain = bl["TRI0"], bl["TRI0gain"]
 
-    detector_distance = Sample["RawData"]["instrument"]["detector"]["distance"] 
+    detector_distance = Sample["RawData"]["instrument"]["detector"]["distance"]
     pixel_size = Sample["RawData"]["instrument"]["detector"]["x_pixel_size"]
 
-    transmission = ((sampleTRDiode / sampleTRDiodeGain) / (sampleTRI0 / sampleTRI0gain)) / ((blankTRDiode / blankTRDiodeGain) / (blankTRI0 / blankTRI0gain))
+    transmission =((sampleTRDiode / sampleTRDiodeGain) / (sampleTRI0 / sampleTRI0gain)) / ((blankTRDiode / blankTRDiodeGain) / (blankTRI0 / blankTRI0gain))
     transmission_measured = float(transmission)   # before any override (provenance)
     if transmission_override is not None and transmission_override > 0:
         logging.info(f"Using transmission override {transmission_override:.4f} (measured: {transmission:.4f}).")

@@ -1,13 +1,14 @@
 # USAXS scattering simulator: predict a measurement from a model (port of Igor `IN3M_CalculateDataFromModel`)
 
-Status: **M1 (headless core) done 2026-12-29 on branch `feature/scattering-simulator`; results
-in §11.** Next: M2 (GUI). Waiting on JIL: the first reference blanks, and a strongly
+Status: **M1 (core) and M2 (GUI `matilda-simulate`) done 2026-12-29 on branch
+`feature/scattering-simulator`; results in §11–12.** Next: M3 (MCP). Waiting on JIL: the first reference blanks, and a strongly
 multiply-scattering USAXS dataset to validate P_s (§11).
 
 | Date | Change |
 |---|---|
 | 2026-12-29 | First draft. Igor tool read (`SAXS_IgorCode/User Procedures/Indra 2/IN3_CalcScattering.ipf` v1.2); Matilda USAXS and SAXS/WAXS calibration read; pyIrena surveyed for reusable modules. |
 | 2026-12-29 | JIL decisions D1–D9. Igor formula rejected as wrong (D1). As-measured plot is the default (D2). New reference blanks come from JIL, and arbitrary blank files are supported (D4). No built-in quick models: models come from pyIrena Modeling / Unified fit on absolute scale (D6), so inline-array models were dropped from the MCP as well. Name: "USAXS scattering simulator" (D7). |
+| 2026-12-29 | M2: GUI, launcher button, user guide with closure figure (§12). |
 | 2026-12-29 | D4 distribution decided (JIL): reference blanks ship as JSON inside the package, as Igor did, plus any blank file the user picks. M1 implemented and validated (§11). P_s validation is still open: TestSet has no strongly multiply-scattering sample. |
 
 **Goal.** A user (or an agent) has a model of their sample's scattering in absolute units (cm⁻¹),
@@ -370,3 +371,37 @@ comment).
 `test_vendored_smearing_is_pyirena_copy` when a pyIrena checkout sits next to the repo. To do in
 pyIrena: add both markers and a `Matilda/matilda/simulate` target (a sibling of
 `sync_dose_modules.py`), then refresh the copy.
+
+
+## 12. M2 results (2026-12-29)
+
+- `matilda/gui/scattering_simulator/`: `main_window.py` (controls, live recompute, session),
+  `plot_panel.py` (two views on the shared `sas_plot` helpers, right axis as in
+  `graph_panel`), `__init__.py` (`main`).
+  - The blank loads in a `QThread`. `prepare()` reruns only when the blank, slit length,
+    model or cm²/g density changes; thickness, T, formula and exposure only rerun `predict()`.
+  - Errors go to the summary box and the status bar, never to modal dialogs.
+- Launcher `TOOLS` entry "USAXS scattering simulator"; console script `matilda-simulate`.
+  `QRadioButton` and `QButtonGroup` were added to `gui/_qt.py`. No raised-button drift
+  (sync check, v0.5.0).
+- Core change: the predicted reduced USAXS data (`reduced_*`) start at the predicted reduction
+  Qmin. Below it the reduction keeps nothing, and the screenshot showed meaningless error
+  bars there.
+- Core addition: `matilda/simulate/export.py` (`write_prediction_csv`), for the GUI and later
+  the MCP.
+- `docs/scattering-simulator.md` (user guide, staff section on reference blanks),
+  `docs/figures/scattering-simulator.png` and `docs/figures/simulator-closure.png`
+  (measured vs predicted raw curves, USAXS and SAXS).
+- `tests/test_simulator_gui.py`, offscreen, 7 tests:
+  - full workflow with a real blank and model, the prefill, both views, CSV export, and
+    files unchanged;
+  - composition and a bad formula;
+  - errors that open no dialog;
+  - session round trip;
+  - threaded load;
+  - reference blanks from the site folder, and the fallback when none are installed.
+- Full suite 629 passed.
+- Seen while testing: with composition alone (C3H6O, 1.1 g/cm³), the TestSet SAXS sample
+  PU_25C gives T = 0.9464; the reduction measured 0.9461.
+- Not done (M5 as planned): dose, pyIrena template export, combined USAXS + SAXS + WAXS
+  view. The version bump to 0.5.0 is waiting on the release decision.

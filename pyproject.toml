@@ -137,6 +137,7 @@ matilda-gui = "matilda.gui.launcher:main"
 matilda-reduce = "matilda.gui.data_reduction:main"
 matilda-sample-plates = "matilda.gui.sample_plate_setup:run_sample_plate_setup"
 matilda-scans = "matilda.gui.scan_viewer:main"
+matilda-simulate = "matilda.gui.scattering_simulator:main"
 
 [tool.setuptools.packages.find]
 # Package matilda/ and its subpackages (gui/, gui/data_reduction/, reduction/).

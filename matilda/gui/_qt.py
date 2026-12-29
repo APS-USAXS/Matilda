@@ -51,6 +51,7 @@ except ImportError as _pyside_error:  # pragma: no cover - only without PySide6
 
 # --- QtWidgets ---------------------------------------------------------------
 QAbstractItemView = QtWidgets.QAbstractItemView
+QButtonGroup = QtWidgets.QButtonGroup
 QApplication = QtWidgets.QApplication
 QCheckBox = QtWidgets.QCheckBox
 QComboBox = QtWidgets.QComboBox
@@ -76,6 +77,7 @@ QMessageBox = QtWidgets.QMessageBox
 QPlainTextEdit = QtWidgets.QPlainTextEdit
 QProgressBar = QtWidgets.QProgressBar
 QPushButton = QtWidgets.QPushButton
+QRadioButton = QtWidgets.QRadioButton
 QScrollArea = QtWidgets.QScrollArea
 QSizePolicy = QtWidgets.QSizePolicy
 QSpinBox = QtWidgets.QSpinBox
@@ -152,13 +154,13 @@ def prepare_platform_env(environ=None, plugins_dir: str | None = None) -> None:
 __all__ = [
     "QtWidgets", "QtCore", "QtGui", "Signal", "QT_BINDING", "prepare_platform_env",
     # QtWidgets
-    "QAbstractItemView", "QApplication", "QCheckBox", "QComboBox", "QDateTimeEdit",
+    "QAbstractItemView", "QApplication", "QButtonGroup", "QCheckBox", "QComboBox", "QDateTimeEdit",
     "QDialog",
     "QDialogButtonBox", "QDoubleSpinBox", "QFileDialog", "QFormLayout",
     "QFrame", "QGridLayout", "QGroupBox", "QHBoxLayout", "QHeaderView",
     "QInputDialog", "QLabel", "QLineEdit", "QListWidget", "QListWidgetItem",
     "QMainWindow", "QMenu", "QMessageBox", "QPlainTextEdit", "QProgressBar",
-    "QPushButton", "QScrollArea", "QSizePolicy", "QSpinBox", "QSplitter",
+    "QPushButton", "QRadioButton", "QScrollArea", "QSizePolicy", "QSpinBox", "QSplitter",
     "QTabWidget",
     "QTableView", "QTableWidget", "QTableWidgetItem", "QTextEdit", "QTreeWidget",
     "QTreeWidgetItem", "QVBoxLayout", "QWidget",

@@ -7,6 +7,25 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added — USAXS scattering simulator GUI, `matilda-simulate` (2026-12-29)
+
+- New tool, also a button in the `matilda-gui` panel. Choose a reference
+  blank or a blank file, open a model (pyIrena result, reduced data, NXcanSAS
+  or ASCII), and set thickness, transmission (or formula + density) and
+  exposure. The plot recalculates on every change.
+- Two views: **as measured** (default), the blank and the predicted sample in
+  instrument units, so the effect of transmission is visible; and **reduced**,
+  the predicted I(Q) ± σ with the usable Q range shaded.
+- A summary gives T, μ and optimum thickness, multiple-scattering
+  probability, predicted Qmin and signal range, sample/blank per Q decade, and
+  warnings.
+- CSV export (`matilda.simulate.export`), plot image, session kept in
+  `~/.matilda_simulator_session.json`. User guide:
+  `docs/scattering-simulator.md`.
+- The predicted reduced USAXS data now start at the predicted reduction Qmin,
+  as the reduction's own output does.
+- The Qt shim exports `QRadioButton` and `QButtonGroup`.
+
 ### Added — USAXS scattering simulator, core (2026-12-29)
 
 - `matilda.simulate` (headless): predicts what a sample will look like on

@@ -239,7 +239,7 @@ def test_usaxs_closure_on_measured_sample(testdata_dir, tmp_path, case):
 
 @pytest.mark.parametrize("case", [SAXS, WAXS_FX4], ids=["saxs", "waxs-FX4"])
 def test_area_detector_closure_is_exact(testdata_dir, tmp_path, case):
-    """Calibrated I(Q) → simulator → the raw 1-D the detector recorded (at the blank's monitor)."""
+    """Calibrated I(Q) → simulator → the raw 1-D the detector recorded (blank's monitor)."""
     pytest.importorskip("pyFAI")
     from matilda.convertSWAXS import _monitor_terms, importADData, process2Ddata
 

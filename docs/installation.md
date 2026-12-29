@@ -145,6 +145,7 @@ environment is active:
 | `matilda-gui` | Matilda panel: a button for every GUI tool (the one command users need) |
 | `matilda-reduce` | Interactive data reduction GUI |
 | `matilda-scans` | Scan viewer: tune and find scans from Tiled (staff) |
+| `matilda-simulate` | USAXS scattering simulator: predict a measurement from a model and a blank |
 | `matilda-sample-plates` | Sample plate position editor and `.mac` file generator |
 | `matilda` | Headless polling daemon (beamline service only — not needed by end users) |
 

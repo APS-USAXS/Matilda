@@ -95,8 +95,9 @@ class Prediction:
     """One predicted measurement (output of :func:`predict`).
 
     Arrays on ``Q`` (the blank's grid) are the "as measured" view; arrays
-    ``reduced_*`` (Q > 0 where the model is defined) are the predicted
-    reduced data (slit smeared for USAXS).
+    ``reduced_*`` (Q > 0 where the model is defined, and for USAXS from the
+    predicted reduction Qmin up) are the predicted reduced data (slit smeared
+    for USAXS).
     """
 
     technique: str
@@ -352,10 +353,6 @@ def predict(prepared: PreparedModel, thickness_mm: float, *,
         sigma_I = np.sqrt((sS / T) ** 2 + sB ** 2) / (K * d_cm)
         ratio = (S / T) / B
 
-    pos = (blank.Q > 0) & np.isfinite(It)
-    rQ, rI, rs = blank.Q[pos], It[pos], sigma_I[pos]
-    r_ext = prepared.extrapolated[pos]
-
     reduction_qmin = None
     if blank.is_usaxs and blank.fwhm_deg:
         from ..supportFunctions import find_usaxs_qmin_index
@@ -366,9 +363,15 @@ def predict(prepared: PreparedModel, thickness_mm: float, *,
             warnings.append(f"The sample never exceeds {min_ratio:g}× the blank: the "
                             "reduction would find no Qmin (no usable data).")
 
-    detect = np.isfinite(rs) & (rI > signal_sigma * rs)
+    # Predicted reduced data: Q > 0 where the model is defined; for USAXS from the
+    # reduction's Qmin up, as the reduction itself discards everything below it.
+    pos = (blank.Q > 0) & np.isfinite(It)
     if reduction_qmin is not None:
-        detect &= rQ >= reduction_qmin
+        pos &= blank.Q >= reduction_qmin
+    rQ, rI, rs = blank.Q[pos], It[pos], sigma_I[pos]
+    r_ext = prepared.extrapolated[pos]
+
+    detect = np.isfinite(rs) & (rI > signal_sigma * rs)
     signal_start = float(rQ[detect][0]) if detect.any() else None
     signal_end = float(rQ[detect][-1]) if detect.any() else None
     if not detect.any():

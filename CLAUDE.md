@@ -22,6 +22,7 @@ matilda-gui                   # launcher panel: one button per GUI tool (gui/lau
 matilda-reduce                # interactive data reduction
 matilda-sample-plates         # sample-plate position editor
 matilda-scans                 # scan viewer: tune/find scans from Tiled (staff)
+matilda-simulate              # USAXS scattering simulator: model + blank → predicted measurement
 matilda-instrument doctor     # instrument checks (needs .[epics]): check / fitness / tunes / doctor
 matilda-mcp                   # MCP server for AI agents, stdio (needs .[mcp]); see docs/mcp.md
 ```
@@ -75,6 +76,7 @@ matilda.py  ── polling loop (5 s sleep between cycles)
 | `matilda/gui/launcher.py` | `matilda-gui` panel; `TOOLS` lists the buttons, each tool runs in its own process. A new GUI tool = one `TOOLS` entry (test enforces it for GUI console scripts) |
 | `matilda/gui/data_reduction/` | Interactive reduction GUI (`matilda-reduce`) |
 | `matilda/gui/sample_plate_setup.py` | Sample-plate editor |
+| `matilda/gui/scattering_simulator/` | Scattering simulator GUI (`matilda-simulate`); thin front end over `simulate` |
 | `matilda/gui/scan_viewer/` | Scan viewer GUI (`matilda-scans`); thin front end over `scan_data` |
 
 Site settings (`imagePath`, conda paths, Tiled server/catalog, look-back
@@ -150,7 +152,7 @@ is the end-to-end guard — keep it passing. Tests must not need Tiled or a disp
 | Working on the scan viewer / tune scans | `docs/scan-viewer.md` (user guide), `PLAN-scan-viewer.md` (design + task list), `TestData/tiled/` fixtures, `scripts/record_tiled_fixtures.py` |
 | Working on the MCP server | `docs/mcp.md` (setup, tools), `plans/mcp_server.md` (design, schedule) |
 | Working on instrument checks | `docs/instrument-checks.md` (user guide, CA setup), `plans/instrument_checks.md` (design, decisions D1–D8) |
-| Working on the scattering simulator | `plans/scattering_simulator.md` (design, decisions D1–D9, validation) |
+| Working on the scattering simulator | `docs/scattering-simulator.md` (user guide), `plans/scattering_simulator.md` (design, decisions D1–D9, validation) |
 | Working on the radiation dose | `docs/radiation-dose.md` (keys, inputs, accuracy), `plans/radiation_dose.md` (design, decisions D1–D6); the method itself is pyIrena's (`pyirena/planning/radiation-dose/PLAN.md`) |
 
 `ControlData/`, `TestData/` and `IgorExample/` are fixtures and references, not

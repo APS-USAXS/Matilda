@@ -7,6 +7,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.5.1] — 2026-12-30
+
 ### Changed — scattering simulator: flat instrument background (2026-12-30)
 
 - The forward model now restores the flat instrument background E, which the

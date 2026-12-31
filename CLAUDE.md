@@ -153,6 +153,7 @@ is the end-to-end guard — keep it passing. Tests must not need Tiled or a disp
 | Working on the MCP server | `docs/mcp.md` (setup, tools), `plans/mcp_server.md` (design, schedule) |
 | Working on instrument checks | `docs/instrument-checks.md` (user guide, CA setup), `plans/instrument_checks.md` (design, decisions D1–D8) |
 | Working on the scattering simulator | `docs/scattering-simulator.md` (user guide), `plans/scattering_simulator.md` (design, decisions D1–D9, validation) |
+| Working on the USAXS flat background (non-attenuated E, negative-intensity lifts) | `plans/usaxs_flat_background.md` (draft, decisions open; Matilda + Igor) |
 | Working on the radiation dose | `docs/radiation-dose.md` (keys, inputs, accuracy), `plans/radiation_dose.md` (design, decisions D1–D6); the method itself is pyIrena's (`pyirena/planning/radiation-dose/PLAN.md`) |
 
 `ControlData/`, `TestData/` and `IgorExample/` are fixtures and references, not

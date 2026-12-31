@@ -28,6 +28,7 @@ from .forward import (
     MULTIPLE_SCATTERING_LIMIT,
     Prediction,
     PreparedModel,
+    blank_flat_background,
     predict,
     prepare,
     scattering_cross_section,
@@ -48,7 +49,7 @@ from .template import template_spec, write_pyirena_template
 __all__ = [
     "MULTIPLE_SCATTERING_LIMIT", "Attenuation", "CurveChoice", "InstrumentBlank",
     "InstrumentResult", "ModelCurve", "Prediction", "PreparedModel", "attenuation",
-    "blank_from_scan_file", "combined_predictions", "companion_blanks", "list_model_curves",
+    "blank_flat_background", "blank_from_scan_file", "combined_predictions", "companion_blanks", "list_model_curves",
     "list_reference_blanks", "load_instrument_blank", "load_model_curve", "predict", "prepare",
     "reference_blank_dirs", "scattering_cross_section", "simulate", "template_spec",
     "write_pyirena_template",

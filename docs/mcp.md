@@ -72,7 +72,7 @@ variables are usually already set and the block can be left out.
 | instrument | `matilda_fitness_report()` | The front-to-back report as Markdown, with status and problems. Never written anywhere by Matilda |
 | scans | `matilda_list_scans(plans, hours, limit)` | Recent tune / find scans from Tiled: instrument centroid, FWHM, SNR, good/bad verdict and reason; warns when energies differ |
 | plan | `matilda_list_reference_blanks()` | Reference blanks for planning: technique, energy, slit length, Q range, date measured, notes |
-| plan | `matilda_simulate(blank, model_path, thickness_mm, model_curve, transmission, formula, density, exposure_s, n_points, q_unit, companions)` | Predict what USAXS / SAXS / WAXS will record for a sample from a model on absolute scale: T, μ and optimum thickness, multiple scattering, reduction Qmin and range of signal, ratio per Q decade, dose, decimated curves; `companions=true` adds the same sample on the other instruments |
+| plan | `matilda_simulate(blank, model_path, thickness_mm, model_curve, transmission, formula, density, exposure_s, n_points, q_unit, companions, flat_background)` | Predict what USAXS / SAXS / WAXS will record for a sample from a model on absolute scale: T, μ and optimum thickness, multiple scattering, reduction Qmin and range of signal, flat instrument background, ratio per Q decade, dose, decimated curves; `companions=true` adds the same sample on the other instruments |
 
 Only `matilda_reduce` writes; the planning tools read their files read-only. The instrument tools need Channel Access (see
 [instrument-checks.md](instrument-checks.md)); the scan tool needs Tiled

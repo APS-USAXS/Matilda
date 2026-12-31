@@ -315,10 +315,19 @@ class SimulatorWindow(QMainWindow):
         self.sp_exposure.setToolTip("Exposure (SAXS/WAXS) or scan time (USAXS) of the sample. "
                                     "Changes only the predicted uncertainties.")
         form.addRow("Exposure", self.sp_exposure)
+        self.le_flat = QLineEdit()
+        self.le_flat.setPlaceholderText("from the blank")
+        self.le_flat.setToolTip(
+            "Flat instrument background E in blank intensity units: the part of the blank the "
+            "sample does not attenuate (USAXS photodiode electronic background). "
+            "S = T·(B + K·d·Ĩ) + (1 − T)·E. Empty: USAXS uses the mean of the blank's last 6 "
+            "points (an upper bound), SAXS/WAXS use 0. Enter 0 to switch it off.")
+        form.addRow("Flat background", self.le_flat)
 
         for w in (self.sp_thickness, self.sp_T, self.sp_density, self.sp_exposure):
             w.valueChanged.connect(self._schedule)
         self.le_formula.textChanged.connect(self._schedule)
+        self.le_flat.textChanged.connect(self._schedule)
         self.rb_T.toggled.connect(self._T_mode_changed)
         self.sp_density.valueChanged.connect(self._density_changed)
         self._T_mode_changed()
@@ -575,12 +584,17 @@ class SimulatorWindow(QMainWindow):
         density = self.sp_density.value() or None
         exposure = self.sp_exposure.value() or None
         formula = self.le_formula.text().strip() or None
+        flat = self.le_flat.text().strip()
+        try:
+            flat_background = float(flat) if flat else None
+        except ValueError:
+            flat_background = float("nan")             # predict() reports it
+        common = {"formula": formula, "density": density, "exposure_s": exposure,
+                  "flat_background": flat_background}
         if self.rb_formula.isChecked():
-            return {"transmission": None, "formula": formula, "density": density,
-                    "exposure_s": exposure}
+            return {"transmission": None, **common}
         # Entered T; a formula still gives μ, the optimum thickness and the dose.
-        return {"transmission": self.sp_T.value(), "formula": formula, "density": density,
-                "exposure_s": exposure}
+        return {"transmission": self.sp_T.value(), **common}
 
     # =========================================================================
     # compute and draw
@@ -750,6 +764,7 @@ class SimulatorWindow(QMainWindow):
             "formula": self.le_formula.text(),
             "density": self.sp_density.value(),
             "exposure_s": self.sp_exposure.value(),
+            "flat_background": self.le_flat.text(),
             "view": (REDUCED if self.rb_reduced.isChecked() else
                      COMBINED if self.rb_combined.isChecked() else AS_MEASURED),
             "errors": self.chk_errors.isChecked(),
@@ -792,6 +807,7 @@ class SimulatorWindow(QMainWindow):
             if isinstance(state.get(key), (int, float)):
                 spin.setValue(float(state[key]))
         self.le_formula.setText(state.get("formula") or "")
+        self.le_flat.setText(state.get("flat_background") or "")
         (self.rb_formula if state.get("T_mode") == "formula" else self.rb_T).setChecked(True)
         {REDUCED: self.rb_reduced, COMBINED: self.rb_combined}.get(
             state.get("view"), self.rb_measured).setChecked(True)
@@ -893,6 +909,14 @@ def summary_html(pred: Prediction) -> str:
         rows.append(line)
     else:
         rows.append("<b>Multiple scattering:</b> needs the pinhole model (not estimated).")
+
+    if pred.flat_background > 0 or pred.flat_background_source == "entered":
+        line = (f"<b>Flat background:</b> E = {pred.flat_background:.3g} "
+                f"({pred.flat_background_source}), not attenuated by the sample; in the reduced "
+                f"data +{pred.flat_excess_per_cm:.3g} 1/cm")
+        if pred.flat_crossover_q is not None:
+            line += f", above the model from {_q(pred.flat_crossover_q)}"
+        rows.append(line)
 
     if pred.dose:
         from matilda.dose.sample_dose import dose_summary_text

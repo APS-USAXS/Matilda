@@ -1,6 +1,6 @@
 """Forward model: what a sample will look like on the instrument a blank describes.
 
-    S(Q) = T · [ B(Q) + K · d · Ĩ(Q) ]
+    S(Q) = T · [ B(Q) + K · d · Ĩ(Q) ] + (1 − T) · E
 
 S is the sample curve as measured (USAXS R curve, or SAXS/WAXS raw 1-D
 integration at the blank's monitor), B the blank, K the blank's calibration
@@ -11,6 +11,19 @@ reduction (``calibrateAndSubtractFlyscan``: SMR = (S/T_pp − B)/(K·d·MSAXS),
 here T_pp = T and MSAXS = 1; ``calibrateAD2DData``: I = (S/T − B)/(K·d) at
 equal monitors). It is **not** Igor ``IN3M_CalculateScattering``, whose
 ``Ĩ·K/T + B + flat/T`` is wrong (plans/scattering_simulator.md D1).
+
+Flat instrument background (D10): E is the part of the blank that does not
+come from X-rays through the sample (USAXS photodiode electronic background
+left after the dark-current subtraction, the reduction's negative-intensity
+lift), so the sample does not attenuate it. Writing B = B_x + E and
+S = T·(B_x + K·d·Ĩ) + E gives the (1 − T)·E term: T·B scales E away, the term
+puts it back. At T → 0 the sample curve goes to E, the floor seen on strongly
+absorbing samples. The reduction does not remove E, so the predicted reduced
+data carry a flat excess E·(1 − T)/(T·K·d) [cm⁻¹] (the round trip stays exact).
+E defaults to the mean of the blank's last 6 points for USAXS (Igor's
+``flat``; an upper bound, since those points also hold X-ray parasitic
+scattering) and to 0 for SAXS/WAXS (photon-counting detectors, no dark
+current); ``flat_background`` overrides it.
 
 Two steps, so a GUI can recompute on every edit:
 
@@ -65,6 +78,9 @@ DEFAULT_MIN_RATIO = 1.05
 #: Detection threshold of the predicted signal, in predicted σ.
 DEFAULT_SIGNAL_SIGMA = 2.0
 
+#: Points at the high-Q end of a USAXS blank averaged into its flat background (Igor's 6).
+FLAT_BACKGROUND_POINTS = 6
+
 
 @dataclass
 class PreparedModel:
@@ -97,7 +113,12 @@ class Prediction:
     Arrays on ``Q`` (the blank's grid) are the "as measured" view; arrays
     ``reduced_*`` (Q > 0 where the model is defined, and for USAXS from the
     predicted reduction Qmin up) are the predicted reduced data (slit smeared
-    for USAXS).
+    for USAXS): the model plus the flat excess ``flat_excess_per_cm`` the
+    reduction leaves in (D10).
+
+    ``flat_background`` is E in blank units, ``flat_background_source`` one of
+    "blank tail", "entered" or "none (pinhole)"; ``flat_crossover_q`` the Q
+    above which the flat excess exceeds the model (None when it never does).
     """
 
     technique: str
@@ -133,6 +154,10 @@ class Prediction:
     dose: dict[str, Any] | None = None
     warnings: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    flat_background: float = 0.0
+    flat_background_source: str = "none (pinhole)"
+    flat_excess_per_cm: float = 0.0
+    flat_crossover_q: float | None = None
 
     def summary(self, n_points: int = 150) -> dict[str, Any]:
         """JSON-safe summary with decimated curves (MCP result)."""
@@ -167,6 +192,15 @@ class Prediction:
                 "signal_end_q": _r(self.signal_end_q),
                 "model_q_range": ([_r(self.pinhole_Q[0]), _r(self.pinhole_Q[-1])]
                                   if self.pinhole_Q is not None else None),
+            },
+            "flat_background": {
+                "E": _r(self.flat_background),
+                "source": self.flat_background_source,
+                "reduced_excess_per_cm": _r(self.flat_excess_per_cm),
+                "crossover_q": _r(self.flat_crossover_q),
+                "note": "S = T·(B + K·d·Ĩ) + (1−T)·E: E (blank units) is not attenuated by the "
+                        "sample; the reduction leaves E·(1−T)/(T·K·d) in I(Q), included in "
+                        "curves.reduced. Above crossover_q it exceeds the model",
             },
             "ratio_by_decade": self.ratio_by_decade,
             "dose": _dose_summary(self.dose),
@@ -311,7 +345,8 @@ def predict(prepared: PreparedModel, thickness_mm: float, *,
             transmission: float | None = None, formula: str | None = None,
             density: float | None = None, exposure_s: float | None = None,
             min_ratio: float = DEFAULT_MIN_RATIO,
-            signal_sigma: float = DEFAULT_SIGNAL_SIGMA) -> Prediction:
+            signal_sigma: float = DEFAULT_SIGNAL_SIGMA,
+            flat_background: float | None = None) -> Prediction:
     """Predict the measurement of one sample.
 
     Args:
@@ -325,9 +360,13 @@ def predict(prepared: PreparedModel, thickness_mm: float, *,
             blank's. Changes the uncertainties only.
         min_ratio: The reduction's ``minQMinFindRatio`` (USAXS Qmin).
         signal_sigma: Detection threshold in predicted σ.
+        flat_background: Flat instrument background E in blank intensity
+            units, not attenuated by the sample (D10); None = from the blank
+            (:func:`blank_flat_background`), 0 = none.
 
     Raises:
-        ValueError: Bad thickness or transmission, or neither T nor a formula.
+        ValueError: Bad thickness, transmission or flat background, or
+            neither T nor a formula.
     """
     blank = prepared.blank
     if not thickness_mm or thickness_mm <= 0:
@@ -340,8 +379,16 @@ def predict(prepared: PreparedModel, thickness_mm: float, *,
     K = blank.k_per_cm
     B, sB = blank.intensity, blank.error
     It = prepared.model_instrument
+    E, E_source = _flat_background(blank, flat_background)
 
-    S = T * (B + K * d_cm * It)
+    S = T * (B + K * d_cm * It) + (1.0 - T) * E
+    flat_excess = E * (1.0 - T) / (T * K * d_cm)      # what the reduction leaves in I(Q)
+    if flat_excess > 0 and prepared.model.kind == "data":
+        warnings.append(
+            "The model is measured data. A reduction of an absorbing sample already holds "
+            "that sample's flat instrument background, which the flat background term adds "
+            "again at high Q. Set the flat background to 0, or use a fitted model without "
+            "its flat background.")
 
     ratio_t = 1.0
     if exposure_s and blank.exposure_s:
@@ -370,15 +417,31 @@ def predict(prepared: PreparedModel, thickness_mm: float, *,
     pos = (blank.Q > 0) & np.isfinite(It)
     if reduction_qmin is not None:
         pos &= blank.Q >= reduction_qmin
-    rQ, rI, rs = blank.Q[pos], It[pos], sigma_I[pos]
+    rQ, r_model, rs = blank.Q[pos], It[pos], sigma_I[pos]
+    rI = r_model + flat_excess
     r_ext = prepared.extrapolated[pos]
 
-    detect = np.isfinite(rs) & (rI > signal_sigma * rs)
+    # The signal is the sample's scattering; the flat excess is background.
+    detect = np.isfinite(rs) & (r_model > signal_sigma * rs)
     signal_start = float(rQ[detect][0]) if detect.any() else None
     signal_end = float(rQ[detect][-1]) if detect.any() else None
     if not detect.any():
         warnings.append(f"The predicted signal does not exceed {signal_sigma:g} σ anywhere: "
                         "the sample would not be distinguishable from the blank.")
+
+    flat_crossover = None
+    if flat_excess > 0 and rQ.size:
+        above = np.flatnonzero(r_model >= flat_excess)
+        if above.size == 0:
+            flat_crossover = float(rQ[0])
+        elif above[-1] + 1 < rQ.size:
+            flat_crossover = float(rQ[above[-1] + 1])
+        if flat_crossover is not None and signal_end is not None and flat_crossover < signal_end:
+            warnings.append(
+                f"Above Q = {flat_crossover:.3g} 1/Å the flat instrument background exceeds the "
+                f"sample's scattering: the sample does not attenuate it, so the reduced data "
+                f"carry a flat {flat_excess:.3g} 1/cm (E·(1−T)/(T·K·d)) there. Fit it as a flat "
+                "background; a thinner or less absorbing sample lowers it.")
 
     sigma_s = p_s = d_limit = low_q_slope = None
     if prepared.pinhole_Q is not None:
@@ -417,13 +480,46 @@ def predict(prepared: PreparedModel, thickness_mm: float, *,
         reduction_qmin=reduction_qmin, signal_start_q=signal_start, signal_end_q=signal_end,
         sigma_s_per_cm=sigma_s, scattering_probability=p_s, thickness_for_ms_limit_mm=d_limit,
         low_q_slope=low_q_slope, ratio_by_decade=by_decade, warnings=warnings, notes=notes,
-        dose=planned_dose(blank, T, thickness_mm, formula, density, exposure_s))
+        dose=planned_dose(blank, T, thickness_mm, formula, density, exposure_s),
+        flat_background=E, flat_background_source=E_source, flat_excess_per_cm=flat_excess,
+        flat_crossover_q=flat_crossover)
 
 
 def simulate(blank: InstrumentBlank, model: ModelCurve, thickness_mm: float, *,
              model_density: float | None = None, **kwargs) -> Prediction:
     """:func:`prepare` + :func:`predict` in one call (keyword arguments as :func:`predict`)."""
     return predict(prepare(blank, model, model_density=model_density), thickness_mm, **kwargs)
+
+
+def blank_flat_background(blank: InstrumentBlank) -> float:
+    """Flat instrument background E of a blank [blank intensity units] (D10).
+
+    USAXS: mean of the last :data:`FLAT_BACKGROUND_POINTS` points (Q > 0,
+    finite) of the blank R curve, as Igor's ``flat`` in
+    ``IN3M_CalculateScattering``; clipped at 0. An upper bound of the part the
+    sample does not attenuate: those points also hold X-ray parasitic
+    scattering (and, for a container blank, the solvent's scattering), which
+    the sample does attenuate. SAXS/WAXS: 0, as photon-counting detectors have
+    no dark current and the blank's tail is X-ray scattering.
+    """
+    if not blank.is_usaxs:
+        return 0.0
+    tail = blank.intensity[(blank.Q > 0) & np.isfinite(blank.intensity)][-FLAT_BACKGROUND_POINTS:]
+    if tail.size == 0:
+        return 0.0
+    return max(float(np.mean(tail)), 0.0)
+
+
+def _flat_background(blank: InstrumentBlank, value: float | None) -> tuple[float, str]:
+    """(E, source) for :func:`predict`."""
+    if value is None:
+        E = blank_flat_background(blank)
+        return E, ("blank tail" if blank.is_usaxs else "none (pinhole)")
+    E = float(value)
+    if not np.isfinite(E) or E < 0:
+        raise ValueError(f"The flat background must be ≥ 0, in blank intensity units "
+                         f"(got {value}).")
+    return E, "entered"
 
 
 def scattering_cross_section(Q: np.ndarray, I: np.ndarray, wavelength: float) -> float:

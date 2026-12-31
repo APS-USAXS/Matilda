@@ -7,6 +7,25 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Changed — scattering simulator: flat instrument background (2026-12-30)
+
+- The forward model now restores the flat instrument background E, which the
+  sample does not attenuate: S = T·(B + K·d·Ĩ) + (1 − T)·E. Before, scaling
+  the whole blank by T also scaled E away, so the high-Q floor of strongly
+  absorbing samples was underpredicted (plans/scattering_simulator.md D10,
+  §16).
+- E defaults to the mean of the last 6 blank points for USAXS (Igor's `flat`;
+  an upper bound) and 0 for SAXS/WAXS. Override it with `flat_background` in
+  `predict`, the MCP `matilda_simulate`, and the GUI ("Flat background"); 0
+  switches it off.
+- The predicted reduced data include the flat excess E·(1 − T)/(T·K·d) that
+  the reduction leaves in. New `Prediction` fields: `flat_background`,
+  `flat_background_source`, `flat_excess_per_cm`, `flat_crossover_q`. New MCP
+  result block: `flat_background`. Warnings appear when the excess exceeds the
+  model inside the signal range, and when the model is measured data (which
+  already contains the excess). Signal detection still uses the model alone.
+- The reduction itself is unchanged.
+
 ## [0.5.0] — 2026-12-29
 
 ### Added — scattering simulator extras: dose, pyIrena template, combined view (2026-12-29)

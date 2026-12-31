@@ -4,7 +4,8 @@ The forward model must be the exact inverse of Matilda's reduction:
 
 * round trip — a predicted USAXS sample curve pushed through
   ``normalizeByTransmission`` + ``calibrateAndSubtractFlyscan`` gives back the
-  smeared model (fly scan, Si 220, and step scan, Si 440);
+  smeared model plus the flat excess E·(1−T)/(T·K·d) the reduction leaves in
+  (fly scan, Si 220, and step scan, Si 440);
 * closure on real data — a reduced TestData sample, used as the model with its
   own thickness and transmission, reproduces the sample curve that was
   actually measured (USAXS through desmearing and re-smearing; SAXS/WAXS
@@ -181,19 +182,83 @@ def test_usaxs_round_trip_through_reduction(testdata_dir, tmp_path, case):
     q, got = cal["SMR_Qvec"], cal["SMR_Int"]
     start = blank.Q.size - q.size
     np.testing.assert_array_equal(q, blank.Q[start:])
-    expected = pred.model_instrument[start:]
+    assert pred.flat_excess_per_cm > 0                  # the D10 term is exercised
+    expected = pred.model_instrument[start:] + pred.flat_excess_per_cm
     ok = np.isfinite(expected)
+    np.testing.assert_allclose(np.interp(pred.reduced_Q, q[ok], got[ok]), pred.reduced_I,
+                               rtol=1e-6)
     np.testing.assert_allclose(got[ok], expected[ok], rtol=1e-6,
                                atol=1e-9 * np.nanmax(expected))
 
 
 def test_sample_curve_is_T_times_blank_plus_scattering(testdata_dir, tmp_path):
-    """D1/D2: S = T·(B + K·d·Ĩ), no 1/T on the scattering, no extra flat term."""
+    """D1/D10: S = T·(B + K·d·Ĩ) + (1−T)·E, no 1/T on the scattering."""
     (path,) = _stage(testdata_dir, tmp_path, FLY[0], FLY[2])
     blank = load_instrument_blank(path)
     pred = simulate(blank, _porod_model(), 2.0, transmission=0.5)
-    expected = 0.5 * (blank.intensity + blank.k_per_cm * 0.2 * pred.model_instrument)
+    E = float(np.mean(blank.intensity[blank.Q > 0][-6:]))      # Igor's flat
+    assert pred.flat_background == pytest.approx(E, rel=1e-14) and E > 0
+    assert pred.flat_background_source == "blank tail"
+    expected = 0.5 * (blank.intensity + blank.k_per_cm * 0.2 * pred.model_instrument) + 0.5 * E
     np.testing.assert_allclose(pred.sample, expected, rtol=1e-14)
+    off = simulate(blank, _porod_model(), 2.0, transmission=0.5, flat_background=0.0)
+    np.testing.assert_allclose(
+        off.sample, 0.5 * (blank.intensity + blank.k_per_cm * 0.2 * off.model_instrument),
+        rtol=1e-14)
+    assert off.flat_excess_per_cm == 0 and off.flat_crossover_q is None
+
+
+def _flat_usaxs_blank(E=1e-6):
+    """Toy USAXS blank: rocking-curve wing that ends on a flat background E."""
+    Q = np.concatenate([-np.geomspace(1e-4, 1e-5, 20), np.geomspace(1e-5, 0.3, 400)])
+    B = 1e-12 * np.abs(Q) ** -2 + E
+    return InstrumentBlank(technique="Flyscan", energy_keV=21.0, wavelength=0.5904, Q=Q,
+                           intensity=B, error=0.03 * B, k_per_cm=1e-4, slit_length=0.0266,
+                           peak_max=2e3, fwhm_deg=2e-4, exposure_s=90.0, source="toy")
+
+
+def test_flat_background_is_not_attenuated():
+    """D10: as T → 0 the sample curve goes to E, not to 0; reduced data carry E·(1−T)/(T·K·d)."""
+    blank, E = _flat_usaxs_blank(), 1e-6
+    pred = simulate(blank, _porod_model(), 1.0, transmission=1e-4)
+    hi = blank.Q > 0.2
+    np.testing.assert_allclose(pred.sample[hi], E, rtol=2e-3)
+    assert pred.flat_background == pytest.approx(E, rel=1e-4)      # tail mean ≈ E
+    assert pred.flat_excess_per_cm == pytest.approx(
+        pred.flat_background * (1 - 1e-4) / (1e-4 * 1e-4 * 0.1), rel=1e-12)
+    np.testing.assert_allclose(
+        pred.reduced_I, pred.model_instrument[np.isin(blank.Q, pred.reduced_Q)]
+        + pred.flat_excess_per_cm, rtol=1e-12)
+    # T = 1: the term vanishes whatever E is.
+    clear = simulate(blank, _porod_model(), 1.0, transmission=1.0, flat_background=5e-6)
+    np.testing.assert_allclose(clear.sample, blank.intensity
+                               + blank.k_per_cm * 0.1 * clear.model_instrument, rtol=1e-14)
+    assert clear.flat_excess_per_cm == 0
+
+
+def test_flat_background_crossover_warning_on_absorbing_sample():
+    blank = _flat_usaxs_blank(E=1e-5)
+    thin = simulate(blank, _porod_model(), 1.0, transmission=0.95)
+    dense = simulate(blank, _porod_model(), 1.0, transmission=0.05)
+    assert dense.flat_crossover_q is not None
+    assert thin.flat_crossover_q is None or thin.flat_crossover_q > dense.flat_crossover_q
+    assert any("flat instrument background" in w for w in dense.warnings)
+    s = dense.summary()["flat_background"]
+    assert s["source"] == "blank tail" and s["crossover_q"] == pytest.approx(
+        dense.flat_crossover_q, rel=1e-4)
+
+
+def test_flat_background_defaults_and_validation():
+    """Pinhole SAXS/WAXS: E = 0 by default (photon counting); an entered E is used; E < 0 fails."""
+    saxs = simulate(_toy_blank(), _porod_model(), 1.0, transmission=0.5)
+    assert saxs.flat_background == 0 and saxs.flat_background_source == "none (pinhole)"
+    entered = simulate(_toy_blank(), _porod_model(), 1.0, transmission=0.5,
+                       flat_background=1e-3)
+    assert entered.flat_background_source == "entered"
+    np.testing.assert_allclose(entered.sample - saxs.sample, 0.5 * 1e-3, rtol=1e-9)
+    for bad in (-1.0, float("nan")):
+        with pytest.raises(ValueError, match="flat background"):
+            simulate(_toy_blank(), _porod_model(), 1.0, transmission=0.5, flat_background=bad)
 
 
 # ---------------------------------------------------------------------------
@@ -646,3 +711,13 @@ def test_combined_predictions_on_reference_blanks():
     assert saxs.dose["dose_exposure_s"] == pytest.approx(99.0)        # exposure: selected only
     assert results[0].prediction.dose["dose_exposure_s"] != pytest.approx(99.0)
     json.dumps([r.summary() for r in results])
+
+
+def test_flat_background_warns_for_measured_data_model():
+    """A reduced measurement already carries its own flat excess: say so (D10)."""
+    data = ModelCurve(Q=np.geomspace(2e-5, 1.0, 600), intensity=_porod_model().intensity,
+                      units="1/cm", kind="data", label="reduced", curve_id="data")
+    pred = simulate(_flat_usaxs_blank(), data, 1.0, transmission=0.5)
+    assert any("measured data" in w for w in pred.warnings)
+    off = simulate(_flat_usaxs_blank(), data, 1.0, transmission=0.5, flat_background=0.0)
+    assert not any("measured data" in w for w in off.warnings)

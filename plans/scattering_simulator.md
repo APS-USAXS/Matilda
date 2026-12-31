@@ -1,13 +1,14 @@
 # USAXS scattering simulator: predict a measurement from a model (port of Igor `IN3M_CalculateDataFromModel`)
 
 Status: **M1–M5 done 2026-12-29 on branch `feature/scattering-simulator`; results in
-§11–15.** Open: P_s validation on a strongly multiply-scattering dataset; pyIrena-side
+§11–15.** Flat instrument background term added 2026-12-30 (D10, §16). Open: P_s validation on a strongly multiply-scattering dataset; validation of the flat background term on a strongly absorbing sample (§16); pyIrena-side
 markers for the two vendored modules; AIDA installing the skill; release (0.5.0). Waiting on JIL: the first reference blanks, and a strongly
 multiply-scattering USAXS dataset to validate P_s (§11).
 
 | Date | Change |
 |---|---|
 | 2026-12-29 | First draft. Igor tool read (`SAXS_IgorCode/User Procedures/Indra 2/IN3_CalcScattering.ipf` v1.2); Matilda USAXS and SAXS/WAXS calibration read; pyIrena surveyed for reusable modules. |
+| 2026-12-30 | D10 (JIL): flat instrument background E, not attenuated by the sample, put back as (1 − T)·E. D1 amended: Igor's `flat/T` term was right in intent, wrong in form (§16). |
 | 2026-12-29 | JIL decisions D1–D9. Igor formula rejected as wrong (D1). As-measured plot is the default (D2). New reference blanks come from JIL, and arbitrary blank files are supported (D4). No built-in quick models: models come from pyIrena Modeling / Unified fit on absolute scale (D6), so inline-array models were dropped from the MCP as well. Name: "USAXS scattering simulator" (D7). |
 | 2026-12-29 | M2: GUI, launcher button, user guide with closure figure (§12). |
 | 2026-12-29 | M5: dose, pyIrena template, combined USAXS + SAXS + WAXS view (§15). |
@@ -49,16 +50,23 @@ covers fly scans and step scans, Si 220 and Si 440, and SAXS and WAXS.
   table. The plot shows the blank R, the predicted R (left axis) and the model in cm⁻¹ (right axis).
 - SBUSAXS and the older energies were removed in v1.1.
 
-Three things in it are wrong against Matilda's reduction and are **not** ported (D1): the 1/T on
-the scattering term (more absorption predicts more scattering), the extra `flat/T` term (the
-blank's background added twice), and the hard-coded PDsize/SDD.
+Three things in it are wrong against Matilda's reduction and are **not** ported as written (D1):
+the 1/T on the scattering term (more absorption predicts more scattering), the form of the `flat/T`
+term, and the hard-coded PDsize/SDD. The flat term itself is needed (D10, §16): the blank's flat
+electronic background is not attenuated by the sample, but the correct term is `(1 − T)·flat`
+added to `T·BlankR`, not `flat/T` added to an unscaled `BlankR`.
 
 ## 2. The forward model (one equation for all techniques)
 
 Both Matilda reductions have the form `I_abs = (S/T − B) / (K·d)` once the sample and blank are
 at the same monitor. The forward model is therefore
 
-    S(Q) = T · [ B(Q) + K · d · Ĩ(Q) ]
+    S(Q) = T · [ B(Q) + K · d · Ĩ(Q) ] + (1 − T) · E
+
+E is the flat instrument background: the part of the blank that does not come from X-rays through
+the sample, so the sample does not attenuate it (D10, §16). Without it (E = 0) this is the exact
+inverse of the reduction. With it, the reduction of S returns Ĩ + E·(1 − T)/(T·K·d), and that is
+what the simulator shows as the predicted reduced data.
 
 | | USAXS (fly or step, Si 220 or 440) | SAXS / WAXS |
 |---|---|---|
@@ -173,7 +181,7 @@ matilda/simulate/                 headless core: numpy/scipy/h5py, no Qt, no mat
     __init__.py                   public API: simulate(), load_instrument_blank(), list/load_model_curve()
     instrument_blank.py           InstrumentBlank + loaders (raw USAXS, raw SAXS/WAXS, reference, reduced USAXS)
     model_curve.py                ModelCurve + readers (Matilda, generic NXcanSAS, pyIrena groups, ASCII)
-    forward.py                    S = T·(B + K·d·Ĩ), extrapolation, errors, Qmin/signal end, P_s → Prediction
+    forward.py                    S = T·(B + K·d·Ĩ) + (1−T)·E, extrapolation, errors, Qmin/signal end, P_s → Prediction
     materials.py                  T, μ, optimum thickness at energy (thin wrapper over dose tables)
     smearing.py                   VENDORED from pyIrena core/smearing.py, never edit here
     reference_blanks/             reference-blank folder (D4): JSON extracts and/or raw blank files
@@ -270,9 +278,11 @@ reference blank and reads off the ranges, P_s and the dose.
 
 ## 9. Decisions (JIL, 2026-12-29)
 
-- **D1. Forward formula: Matilda's inverse `S = T·(B + K·d·Ĩ)`.** Igor's `Ĩ·K/T + B + flat/T` is
-  wrong and is not reproduced: no 1/T on the scattering, no second flat background,
-  PDsize/SDD from the blank. Predictions differ from Igor for T < 1 by design.
+- **D1. Forward formula: Matilda's inverse `S = T·(B + K·d·Ĩ)`, plus the flat term of D10.**
+  Igor's `Ĩ·K/T + B + flat/T` is wrong and is not reproduced: no 1/T on the scattering,
+  PDsize/SDD from the blank. Predictions differ from Igor for T < 1 by design. *Amended
+  2026-12-30:* the original reading of `flat/T` as "the blank's background added twice" was
+  wrong. The term is needed, with the factor (1 − T) instead of 1/T (D10).
 - **D2. Default plot: as measured,** T·(B + K·d·Ĩ), with no normalisation, so users see what
   transmission does to their signal. The second mode is the reduced I(Q) ± σ view. There is no
   T-normalised view.
@@ -302,6 +312,11 @@ reference blank and reads off the ranges, P_s and the dose.
 - **D9. Reduction-path extractions approved** (blank compute/cache split, `find_usaxs_qmin`,
   `_monitor_terms`). They must be pure extractions with no change in numbers: smoke test plus a
   before/after comparison on TestSet.
+- **D10. Flat instrument background (JIL, 2026-12-30): `S = T·(B + K·d·Ĩ) + (1 − T)·E`.**
+  Part of the blank is not X-rays through the sample: on highly absorbing samples the high-Q
+  floor dominates. E defaults to the mean of the blank's last 6 points for USAXS (Igor's
+  `flat`) and to 0 for SAXS/WAXS. It can be overridden (`flat_background`, 0 switches it off).
+  Simulator only: the reduction is not changed (§16).
 
 ## 10. Milestones
 
@@ -536,3 +551,57 @@ companions).
   `core/model_data.py`, plus a sync script targeting `Matilda/matilda/simulate`.
 - AIDA: install `experiment-planning`.
 - Release: version 0.5.0 and tag.
+
+## 16. Flat instrument background (D10, 2026-12-30)
+
+**Why.** Scaling the whole blank by T also scales the part of it that does not come from
+X-rays through the sample. That part is still there at T = 0. JIL sees it on highly absorbing
+samples, where the high-Q background starts to dominate. Igor's `flat/T` was an attempt at this
+correction, with the wrong factor.
+
+**Derivation.** Write the blank as B = B_x + E, with B_x the X-rays through the sample position
+(T attenuates them) and E flat and not attenuated. Then
+
+    S = T·(B_x + K·d·Ĩ) + E = T·(B + K·d·Ĩ) + (1 − T)·E
+
+T·B removes the fraction (1 − T) of E; the term puts it back. As T → 0, S → E. Adding T·E would
+give S → 0, and Igor's `B + flat/T` grows without bound.
+
+**What E is in Matilda's R.** The R curve is already dark-subtracted per gain range,
+R = (UPD − upd_bkg)/I0. So E is what is left after that:
+- error in the dark-current estimate;
+- the constant `_fixNegativeFlyIntensities` adds (FX4), or the 1e-11·max floor (older chain);
+- stray radiation that never passes through the sample.
+
+**Default and its limits.** USAXS: mean of the blank's last 6 points with Q > 0 (Igor's
+`flat`), clipped at 0. That is an **upper bound**: those points also hold X-ray parasitic
+scattering, which T does attenuate. For a container blank they also hold the solvent's
+scattering (21 keV reference blanks: air 1.6e-6, water in NMR tube 5.4e-6, peaks 2e3 and 1e3).
+SAXS/WAXS: 0, as the photon-counting detectors have no dark current. `flat_background`
+overrides it in `predict`, the MCP and the GUI ("Flat background", empty = from the blank).
+Companions in the combined view always use their own blank's default.
+
+**The reduction is not changed.** `calibrateAndSubtractFlyscan` computes (S/T − B)/(K·d), so
+real data from an absorbing sample carry a flat excess E·(1 − T)/(T·K·d) in I(Q). Fits absorb
+it in their flat background. The simulator shows the predicted reduced data with this excess,
+reports it (`flat_excess_per_cm`), and gives the Q above which it exceeds the model
+(`flat_crossover_q`, with a warning when that is inside the detected signal range). Signal
+detection (`signal_start_q` / `signal_end_q`) compares the model alone with σ: the excess is
+background, not signal. Subtracting E in the reduction would be a change in production numbers
+and is a separate decision: `plans/usaxs_flat_background.md`.
+
+**Size.** 21 keV air reference blank, T = 0.1, d = 1 mm: (1 − T)·E = 1.45e-6, against
+T·B = 2.8e-7 at Q = 0.1 Å⁻¹, about 5 times more. In the reduced data the excess is 1.7 cm⁻¹.
+
+**Validation.**
+- Round trip (§7.1): still exact with E > 0. The reduction of the predicted S returns
+  Ĩ + E·(1 − T)/(T·K·d) to 1e-6 (fly Si 220, step Si 440).
+- New tests: S → E as T → 0; the term vanishes at T = 1; SAXS/WAXS default 0; the crossover
+  warning; validation of an entered E.
+- **The closure on real data (§7.2) cannot test E.** A reduced measurement used as the model
+  already contains its own excess, so E = 0 closes by construction. PU_25C (T = 0.94): with E
+  from the blank tail, measured/predicted in the top decade (0.1–0.3 Å⁻¹) falls from 1.002 to
+  0.970. The excess is counted twice. `predict` warns when the model is measured data and E > 0.
+- **Open:** validate E on a strongly absorbing USAXS sample. Compare its measured high-Q R with
+  T·B + (1 − T)·E, then decide whether the 6-point tail mean is good enough, or whether E should
+  come from a dark (shutter-closed) measurement.

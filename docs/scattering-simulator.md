@@ -26,9 +26,9 @@ It works for USAXS (fly and step scans, Si 220 and Si 440), SAXS and WAXS.
 The blank decides which; you don't choose a technique.
 
 It replaces the Igor tool *Calculate scattering from model*
-(`IN3M_CalculateDataFromModel`). It also corrects it: the Igor formula divided
-the scattering by the transmission and added the blank's background twice, so
-its predictions were wrong whenever T < 1.
+(`IN3M_CalculateDataFromModel`). It also corrects it. The Igor formula divided
+the scattering by the transmission and divided the flat background by it too,
+so its predictions were wrong whenever T < 1.
 
 ![Scattering simulator: USAXS blank (black) and the predicted sample (red), model on the right axis](figures/scattering-simulator.png)
 
@@ -111,6 +111,12 @@ transmission are filled in for you.
   this.
 - **Exposure** (optional): the sample's exposure (SAXS/WAXS) or scan time
   (USAXS). It changes the predicted uncertainties and the dose.
+- **Flat background** (optional): the flat instrument background E, in the
+  blank's intensity units. The sample does not attenuate it (see
+  [How it works](#how-it-works)). Empty takes it from the blank: for USAXS the
+  mean of its last 6 points, for SAXS/WAXS 0. Enter 0 to switch it off. Enter
+  0 also when the model is an earlier reduced measurement of an absorbing
+  sample, because that measurement already contains it.
 
 ### 4. View
 
@@ -160,6 +166,7 @@ JPEG export.
 | **Sample** | Thickness and transmission used; from composition also μ and the optimum thickness 1/μ. |
 | **Multiple scattering** | Probability that a photon scatters once in the sample, P = 1 − exp(−Σ·d), with Σ = (λ²/2π)·∫ I(q)·q dq. It is red above 10 %, and the thickness for 10 % is given. Above 10 % the USAXS data need the multiple-scattering (MSAXS) correction and become unreliable; use a thinner sample. See the limits below. |
 | **Dose** | Radiation dose of this measurement, by the method the reduction uses ([radiation-dose.md](radiation-dose.md)). The flux comes from the blank's I0 ion chamber, the beam size and exposure from its scan. The composition is yours: water when empty, marked "water assumed". Older blanks without the ion-chamber current give the dose per 10¹² ph/mm² instead. With T near 1 (e.g. relative to a water blank) and formula + density, the dose uses the T that the composition gives. |
+| **Flat background** | E and where it comes from, the flat excess it leaves in the reduced data (1/cm), and the Q above which that excess exceeds the model. Shown for USAXS, or when you entered E. |
 | **Q range** | USAXS: the Qmin the reduction will find, by the same rule the reduction uses. Then the Q range where the predicted signal exceeds 2σ of the subtraction. |
 | **Sample / blank** | Median ratio (sample / T) / blank per Q decade. Values near 1 mean the sample cannot be told from the blank there. |
 | **Warnings** | The model doesn't cover the blank's Q range; the model is extrapolated; the entered T disagrees with the composition; and so on. |
@@ -168,9 +175,10 @@ JPEG export.
 
 ## How it works
 
-The forward model is the exact inverse of Matilda's reduction:
+The forward model is the inverse of Matilda's reduction, plus the flat
+instrument background:
 
-    S(Q) = T · [ B(Q) + K · d · Ĩ(Q) ]
+    S(Q) = T · [ B(Q) + K · d · Ĩ(Q) ] + (1 − T) · E
 
 | | USAXS | SAXS / WAXS |
 |---|---|---|
@@ -178,7 +186,23 @@ The forward model is the exact inverse of Matilda's reduction:
 | K | blank peak × (diode size / SDD) × FWHM [rad] | I0_blank × (pixel² / SDD²) / I_scaling |
 | Ĩ | the model slit-smeared with dQl = ½·(4π/λ)·sin(diode / 2·SDD) | the model as is |
 
-d is in cm and T is the sample transmission. Everything instrument-specific
+d is in cm and T is the sample transmission.
+
+E is the flat instrument background. It is the part of the blank that does
+not come from X-rays through the sample: the USAXS photodiode's electronic
+background left after the dark-current subtraction. The sample does not
+attenuate it, so it stays at T = 0. Multiplying the blank by T scales it down
+by T, and the (1 − T)·E term puts it back. For a highly absorbing sample this
+floor dominates at high Q.
+
+The reduction does not remove E. It leaves a flat excess
+E·(1 − T)/(T·K·d) in the reduced I(Q), which the predicted reduced curve
+shows. The summary gives its size and the Q above which it exceeds the
+sample's scattering. The default E (mean of the blank's last 6 points) is an
+upper bound, because those points also hold some X-ray background that the
+sample does attenuate.
+
+Everything instrument-specific
 (λ, FWHM, peak height, Q grid, slit length) comes from the blank. That is why
 fly and step scans, Si 220 and Si 440, and SAXS and WAXS all work with no
 switch.

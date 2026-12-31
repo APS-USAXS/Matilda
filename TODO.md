@@ -3,6 +3,15 @@
 Open work only. Finished items go to `CHANGELOG.md`; design notes for larger
 pieces live in `PLAN.md` / `plans/`. Igor-side FX4 work is tracked separately.
 
+## USAXS reduction
+
+- **Flat instrument background divided by T.** The non-X-ray part E of R is
+  divided by the transmission, so the flat background varies with T across a
+  series (merging, false trends). Data-dependent negative-intensity lifts add
+  more. Draft plan with Matilda and Igor changes, measurement options and open
+  decisions: `plans/usaxs_flat_background.md`. Waiting on JIL; do not change
+  the reduction before then.
+
 ## FX4
 
 - **Step-scan error bars.** FX4 step scans still use the flat 1 %

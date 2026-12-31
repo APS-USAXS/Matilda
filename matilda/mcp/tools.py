@@ -222,7 +222,7 @@ def simulate(blank: str, model_path: str, thickness_mm: float, model_curve: str 
              transmission: float | None = None, formula: str | None = None,
              density: float | None = None, exposure_s: float | None = None,
              n_points: int = 150, q_unit: str = "1/angstrom",
-             companions: bool = False) -> dict[str, Any]:
+             companions: bool = False, flat_background: float | None = None) -> dict[str, Any]:
     """Predict what the instrument will record for a sample (read-only; writes nothing).
 
     The blank is a reference id (:func:`list_reference_blanks`) or a blank scan
@@ -232,6 +232,8 @@ def simulate(blank: str, model_path: str, thickness_mm: float, model_curve: str 
     Matilda reduction) supplies T, scaled to ``thickness_mm`` by Beer-Lambert.
     ``companions`` adds the same prediction (Q range, ratio per decade, dose; no
     curves) on the blank's companions on the other instruments.
+    ``flat_background`` overrides the flat instrument background E (blank
+    units, not attenuated by the sample); None = the blank's default.
     """
     from ..simulate import (
         combined_predictions,
@@ -291,8 +293,10 @@ def simulate(blank: str, model_path: str, thickness_mm: float, model_curve: str 
                         "Give transmission (0-1), or formula plus density (g/cm3 in the beam) "
                         "so Matilda computes it at the blank's energy. Ask the user; do not "
                         "guess the composition.")
+    if flat_background is not None and flat_background < 0:
+        raise ValueError("flat_background must be >= 0 (blank intensity units)")
     pred = predict(prepared, thickness_mm, transmission=transmission, formula=formula,
-                   density=density, exposure_s=exposure_s)
+                   density=density, exposure_s=exposure_s, flat_background=flat_background)
     result = pred.summary(n_points=n_points)
     result["notes"] = notes + result["notes"]
     if from_model_file:
@@ -305,7 +309,8 @@ def simulate(blank: str, model_path: str, thickness_mm: float, model_curve: str 
         results = combined_predictions(
             instrument, model, thickness_mm, loader=_confined,
             preparer=lambda b, m: prepare(b, m, model_density=density), primary=pred,
-            transmission=transmission, formula=formula, density=density, exposure_s=exposure_s)
+            transmission=transmission, formula=formula, density=density, exposure_s=exposure_s,
+            flat_background=flat_background)
         # Companions outside the data root fail one by one (PATH_OUTSIDE_ROOT text in 'error').
         result["companions"] = [r.summary() for r in results if r.source != instrument.source]
     return {

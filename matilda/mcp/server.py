@@ -252,7 +252,8 @@ def matilda_simulate(blank: str, model_path: str, thickness_mm: float,
                      model_curve: str | None = None, transmission: float | None = None,
                      formula: str | None = None, density: float | None = None,
                      exposure_s: float | None = None, n_points: int = 150,
-                     q_unit: str = "1/angstrom", companions: bool = False) -> dict[str, Any]:
+                     q_unit: str = "1/angstrom", companions: bool = False,
+                     flat_background: float | None = None) -> dict[str, Any]:
     """Plan: predict what the instrument will record for a sample. Read-only.
 
     blank: reference id (matilda_list_reference_blanks) or a raw blank scan file; sets the
@@ -263,15 +264,19 @@ def matilda_simulate(blank: str, model_path: str, thickness_mm: float,
     supplies T otherwise (scaled to thickness_mm; transmission_source 'model file').
     exposure_s changes the uncertainties and the dose. companions: also predict on the same
     blank on the other instruments (USAXS/SAXS/WAXS; q_range, ratio_by_decade, dose each).
+    flat_background: flat instrument background E in blank units, which the sample does not
+    attenuate (S = T*(B + K*d*I) + (1-T)*E); default from the blank (USAXS: mean of its last 6
+    points, SAXS/WAXS: 0); leave unset unless the user gives it.
     Returns sample (T, mu,
     optimum thickness), multiple_scattering (probability, exceeds_limit,
     thickness_for_limit_mm, dominated_by_low_q), q_range (reduction_qmin, signal_start_q,
-    signal_end_q), ratio_by_decade, dose (of this measurement; water assumed without a
+    signal_end_q), flat_background (E, reduced_excess_per_cm, crossover_q), ratio_by_decade, dose (of this measurement; water assumed without a
     formula), curves (as_measured: blank and sample; reduced: I, sigma; at most n_points
     each), warnings and notes.
     """
     return tools.simulate(blank, model_path, thickness_mm, model_curve, transmission, formula,
-                          density, exposure_s, n_points, q_unit, companions)
+                          density, exposure_s, n_points, q_unit, companions,
+                          flat_background=flat_background)
 
 
 def main() -> None:

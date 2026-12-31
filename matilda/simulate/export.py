@@ -33,6 +33,8 @@ def write_prediction_csv(pred: Prediction, path: str, header: dict[str, Any] | N
         "thickness_mm": f"{pred.thickness_mm:.5g}",
         "transmission": f"{pred.transmission:.5g} ({pred.transmission_source})",
         "slit_length_1/A": f"{pred.slit_length:.5g}" if pred.slit_length > 0 else "pinhole",
+        "flat_background": (f"{pred.flat_background:.5g} ({pred.flat_background_source}); "
+                            f"reduced excess {pred.flat_excess_per_cm:.5g} 1/cm"),
         "scattering_probability": ("" if pred.scattering_probability is None
                                    else f"{pred.scattering_probability:.4g}"),
         **(header or {}),
@@ -44,14 +46,16 @@ def write_prediction_csv(pred: Prediction, path: str, header: dict[str, Any] | N
         for w in pred.warnings:
             fh.write(f"# warning: {w}\n")
         writer = csv.writer(fh)
-        fh.write("# as measured (blank's Q grid; sample = T*(blank + K*d*model))\n")
+        fh.write("# as measured (blank's Q grid; "
+                 "sample = T*(blank + K*d*model) + (1-T)*flat_background)\n")
         writer.writerow(["Q_1/A", "blank", "blank_sigma", "sample", "sample_sigma",
                          "model_instrument_1/cm", "extrapolated"])
         for row in zip(pred.Q, pred.blank, pred.blank_error, pred.sample, pred.sample_error,
                        pred.model_instrument, pred.extrapolated.astype(int), strict=True):
             writer.writerow(_fmt(row))
         fh.write("# predicted reduced data"
-                 + (" (slit smeared)" if pred.slit_length > 0 else "") + "\n")
+                 + (" (slit smeared)" if pred.slit_length > 0 else "")
+                 + " = model + reduced flat excess\n")
         writer.writerow(["Q_1/A", "I_1/cm", "sigma_1/cm", "extrapolated"])
         for row in zip(pred.reduced_Q, pred.reduced_I, pred.reduced_sigma,
                        pred.reduced_extrapolated.astype(int), strict=True):

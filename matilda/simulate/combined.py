@@ -69,8 +69,9 @@ def combined_predictions(
         preparer: ``prepare(blank, model)`` replacement (the GUI caches it).
         primary: The prediction already made on *blank*, reused when given.
         **predict_kwargs: ``transmission``, ``formula``, ``density`` as for
-            :func:`~matilda.simulate.forward.predict`. ``exposure_s`` applies to
-            the selected instrument only; companions use their own blank's.
+            :func:`~matilda.simulate.forward.predict`. ``exposure_s`` and
+            ``flat_background`` apply to the selected instrument only;
+            companions use their own blank's.
 
     Returns:
         One :class:`InstrumentResult` per instrument found, USAXS, SAXS, WAXS
@@ -88,7 +89,8 @@ def combined_predictions(
         results[own] = InstrumentResult(own, blank.source, pred)
     except Exception as exc:                # noqa: BLE001 - reported, never raised
         results[own] = InstrumentResult(own, blank.source, error=str(exc))
-    companion_kwargs = {k: v for k, v in predict_kwargs.items() if k != "exposure_s"}
+    per_instrument = ("exposure_s", "flat_background")
+    companion_kwargs = {k: v for k, v in predict_kwargs.items() if k not in per_instrument}
     for name, source in companion_blanks(blank).items():
         try:
             other = loader(source)
